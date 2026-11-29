@@ -84,6 +84,13 @@ def _expected_admin_token(request: Request) -> str:
     return str(secret)
 
 
+def _public_demo_readonly(request: Request) -> bool:
+    settings = getattr(request.state, "admin_settings", None)
+    if settings is None:
+        settings = getattr(request.app.state, "settings", None)
+    return bool(getattr(settings, "public_demo_readonly", False))
+
+
 def has_admin_credentials(request: Request, x_admin_token: str | None = None) -> bool:
     """Return True when the caller explicitly presents local-admin or token headers."""
 
@@ -94,7 +101,7 @@ def authorize(
     request: Request,
     x_admin_token: Annotated[str | None, Header()] = None,
 ) -> None:
-    """Require either verified loopback same-origin admin access or ADMIN_TOKEN."""
+    """Require verified loopback same-origin access, ADMIN_TOKEN, or public demo read-only."""
 
     expected = _expected_admin_token(request)
     if x_admin_token is not None:
@@ -105,6 +112,17 @@ def authorize(
         ):
             raise HTTPException(status_code=401, detail="管理令牌无效")
         return
+    if _public_demo_readonly(request):
+        if request.headers.get("x-pawhelp-local-admin") == "1" and local_page_request(
+            request
+        ):
+            return
+        if request.method in {"GET", "HEAD"}:
+            return
+        raise HTTPException(
+            status_code=403,
+            detail="公开演示环境已开启只读保护，暂不支持修改数据或重新运行评测",
+        )
     if request.headers.get("x-pawhelp-local-admin") == "1":
         if not local_page_request(request):
             raise HTTPException(

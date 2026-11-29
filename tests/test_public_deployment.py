@@ -1,0 +1,193 @@
+"""Regression tests for Gemini compatibility and public-deployment guards."""
+
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+from fastapi import Depends, FastAPI, Request
+from httpx import ASGITransport, AsyncClient
+import pytest
+from pydantic import BaseModel, SecretStr
+
+from app.api.auth import authorize, bind_admin_settings
+from app.api.rate_limit import ChatRateLimiter
+from app.config import Settings
+from app.llm import create_chat_model, normalize_openai_base_url
+
+DATABASE_URL = "mysql+asyncmy://pawhelp:pawhelp@127.0.0.1:3306/pawhelp"
+
+
+class _SampleDecision(BaseModel):
+    intent: str
+
+
+def test_gemini_base_url_normalization_and_api_key_alias() -> None:
+    assert (
+        normalize_openai_base_url("https://generativelanguage.googleapis.com")
+        == "https://generativelanguage.googleapis.com/v1beta/openai"
+    )
+    assert (
+        normalize_openai_base_url("https://generativelanguage.googleapis.com/v1beta/openai/")
+        == "https://generativelanguage.googleapis.com/v1beta/openai"
+    )
+    settings = Settings.model_validate(
+        {
+            "CHAT_BASE_URL": "https://generativelanguage.googleapis.com",
+            "OPENAI_MODEL": "gemini-2.5-flash",
+            "GEMINI_API_KEY": "test-gemini-key",
+            "DATABASE_URL": DATABASE_URL,
+        }
+    )
+    assert settings.openai_api_key.get_secret_value() == "test-gemini-key"
+    model = create_chat_model(settings, streaming=False)
+    assert str(model.openai_api_base).rstrip("/") == (
+        "https://generativelanguage.googleapis.com/v1beta/openai"
+    )
+
+
+def test_gemini_upgrades_legacy_json_mode_while_preserving_other_providers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: list[str] = []
+
+    from langchain_openai import ChatOpenAI
+
+    def fake_structured(self: object, schema: object = None, *, method: str = "json_schema", **_: object) -> str:
+        captured.append(method)
+        return method
+
+    monkeypatch.setattr(ChatOpenAI, "with_structured_output", fake_structured)
+
+    gemini_settings = Settings(
+        chat_base_url="https://generativelanguage.googleapis.com/v1beta/openai",
+        openai_model="gemini-2.5-flash",
+        openai_api_key="test-key",
+        database_url=DATABASE_URL,
+        structured_output_method="json_mode",
+    )
+    deepseek_settings = Settings(
+        chat_base_url="https://api.deepseek.com/v1",
+        openai_model="deepseek-chat",
+        openai_api_key="test-key",
+        database_url=DATABASE_URL,
+        structured_output_method="json_mode",
+    )
+
+    create_chat_model(gemini_settings, streaming=False).with_structured_output(
+        _SampleDecision, method="json_mode"
+    )
+    create_chat_model(deepseek_settings, streaming=False).with_structured_output(
+        _SampleDecision, method="json_mode"
+    )
+    assert captured == ["function_calling", "json_mode"]
+
+
+def _limited_app(limiter: ChatRateLimiter) -> FastAPI:
+    app = FastAPI()
+
+    @app.post("/chat")
+    async def chat_endpoint(request: Request) -> dict[str, bool]:
+        limiter.check_and_consume(request)
+        return {"ok": True}
+
+    return app
+
+
+@pytest.mark.asyncio
+async def test_chat_rate_limiter_enforces_ip_minute_day_and_global_caps() -> None:
+    now = [1000.0]
+    limiter = ChatRateLimiter(
+        per_minute=2,
+        per_day=3,
+        global_daily_limit=4,
+        trust_proxy_headers=False,
+        clock=lambda: now[0],
+    )
+    app = _limited_app(limiter)
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app, client=("203.0.113.10", 4000)),
+        base_url="https://demo.example",
+    ) as client_a:
+        assert (await client_a.post("/chat")).status_code == 200
+        # Without a trusted proxy, X-Forwarded-For is ignored entirely.
+        assert (
+            await client_a.post("/chat", headers={"X-Forwarded-For": "198.51.100.9"})
+        ).status_code == 200
+        blocked_min = await client_a.post("/chat")
+        assert blocked_min.status_code == 429
+        assert int(blocked_min.headers["Retry-After"]) >= 1
+        assert blocked_min.json()["detail"]["code"] == "rate_limit_exceeded"
+
+        now[0] += 61.0
+        assert (await client_a.post("/chat")).status_code == 200
+        blocked_day = await client_a.post("/chat")
+        assert blocked_day.status_code == 429
+        assert blocked_day.json()["detail"]["code"] == "daily_ip_limit_exceeded"
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app, client=("203.0.113.99", 4001)),
+        base_url="https://demo.example",
+    ) as client_b:
+        assert (await client_b.post("/chat")).status_code == 200
+        blocked_global = await client_b.post("/chat")
+        assert blocked_global.status_code == 429
+        assert blocked_global.json()["detail"]["code"] == "global_daily_budget_exceeded"
+
+
+@pytest.mark.asyncio
+async def test_trusted_proxy_uses_proxy_appended_ip_so_spoofed_prefix_cannot_bypass() -> None:
+    limiter = ChatRateLimiter(per_minute=1, trust_proxy_headers=True, clock=lambda: 1000.0)
+    app = _limited_app(limiter)
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app, client=("10.0.0.2", 5000)),
+        base_url="https://demo.example",
+    ) as proxy:
+        # The proxy appends the real peer last; a visitor can only forge the prefix.
+        first = await proxy.post("/chat", headers={"X-Forwarded-For": "1.1.1.1, 203.0.113.7"})
+        assert first.status_code == 200
+        spoofed = await proxy.post("/chat", headers={"X-Forwarded-For": "8.8.8.8, 203.0.113.7"})
+        assert spoofed.status_code == 429
+        other_visitor = await proxy.post("/chat", headers={"X-Forwarded-For": "203.0.113.8"})
+        assert other_visitor.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_public_demo_readonly_allows_remote_gets_and_blocks_mutations() -> None:
+    settings = SimpleNamespace(
+        admin_token=SecretStr("secret-operator-token"),
+        public_demo_readonly=True,
+    )
+    mutated = AsyncMock(return_value={"mutated": True})
+    app = FastAPI(dependencies=[Depends(bind_admin_settings(settings)), Depends(authorize)])
+
+    @app.get("/api/dashboard")
+    async def read_dashboard() -> dict[str, bool]:
+        return {"visible": True}
+
+    @app.post("/api/dashboard/mutate")
+    async def write_dashboard() -> dict[str, bool]:
+        return await mutated()
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app, client=("198.51.100.42", 8080)),
+        base_url="https://pawhelp.example",
+    ) as remote:
+        read_resp = await remote.get(
+            "/api/dashboard", headers={"X-PawHelp-Local-Admin": "1"}
+        )
+        assert read_resp.status_code == 200
+        assert read_resp.json() == {"visible": True}
+
+        write_resp = await remote.post(
+            "/api/dashboard/mutate", headers={"X-PawHelp-Local-Admin": "1"}
+        )
+        assert write_resp.status_code == 403
+        assert "只读保护" in write_resp.json()["detail"]
+        mutated.assert_not_awaited()
+
+        authed_resp = await remote.post(
+            "/api/dashboard/mutate", headers={"X-Admin-Token": "secret-operator-token"}
+        )
+        assert authed_resp.status_code == 200
+        mutated.assert_awaited_once()

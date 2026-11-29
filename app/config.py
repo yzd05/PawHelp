@@ -26,7 +26,11 @@ class Settings(BaseSettings):
         str, StringConstraints(strip_whitespace=True, min_length=1)
     ]
     fast_openai_model: str | None = None
-    openai_api_key: SecretStr
+    openai_api_key: SecretStr = Field(
+        validation_alias=AliasChoices(
+            "OPENAI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY"
+        )
+    )
     database_url: SecretStr
     shop_name: str = "本店"
     model_timeout_seconds: PositiveInt = 60
@@ -99,6 +103,11 @@ class Settings(BaseSettings):
     observation_snapshot_limit: int = Field(default=5, ge=1, le=20)
     input_price_per_million: float | None = Field(default=None, ge=0)
     output_price_per_million: float | None = Field(default=None, ge=0)
+    chat_rate_limit_per_minute: int = Field(default=0, ge=0, le=1000)
+    chat_rate_limit_per_day: int = Field(default=0, ge=0, le=50000)
+    chat_global_daily_limit: int = Field(default=0, ge=0, le=500000)
+    chat_trust_proxy_headers: bool = False
+    public_demo_readonly: bool = False
 
     @field_validator("fast_openai_model", mode="before")
     @classmethod

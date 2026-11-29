@@ -12,8 +12,16 @@
 </head>
 <body>
   <main class="page" id="chatPageMain">
+    <div class="portfolio-bar" role="region" aria-label="作品演示视角切换">
+      <span class="portfolio-pill">作品演示导览 · 买家前台与运营评测后台可随时切换</span>
+      <nav class="page-nav" aria-label="全局页面导航" data-app-navigation>
+        <a href="/" aria-current="page">买家客服前台</a>
+        <a href="/rag-eval">检索评测与运营后台 ↗</a>
+      </nav>
+    </div>
+
     <section class="app-shell" aria-label="PawHelp 智能客服">
-      <aside class="sidebar" aria-label="会话导航与服务贴士">
+      <aside class="sidebar" aria-label="会话导航与近期订单">
         <div class="brand">
           <span class="brand-mark" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -23,11 +31,11 @@
           </span>
           <div class="brand-copy">
             <span class="brand-name">PawHelp</span>
-            <span class="brand-tag">宠物店客服</span>
+            <span class="brand-tag">宠物智能生活馆</span>
           </div>
         </div>
 
-        <p class="sidebar-label">我的会话</p>
+        <p class="sidebar-label">历史咨询</p>
         <div id="conversationList" class="conversation-list" aria-label="会话列表"></div>
 
         <div class="conversation-card" hidden>
@@ -37,9 +45,17 @@
           </div>
         </div>
 
+        <section class="sidebar-orders" id="sidebarOrdersSection" aria-label="我的近期订单" hidden>
+          <div class="sidebar-orders-head">
+            <strong>我的近期订单</strong>
+            <span>点选可快捷咨询</span>
+          </div>
+          <div id="sidebarOrderList" class="sidebar-order-list"></div>
+        </section>
+
         <div class="sidebar-note">
-          <strong>服务贴士</strong>
-          <p>支持查询演示订单、实时物流与售后申请。请勿发送密码、身份证号等隐私信息。</p>
+          <strong>门店服务承诺</strong>
+          <p>支持 7 天无理由退换、智能设备整机质保寄修与电子发票开具。请勿发送支付密码等隐私信息。</p>
         </div>
       </aside>
 
@@ -53,12 +69,9 @@
           </span>
           <div class="agent-meta">
             <strong>PawHelp 客服小喵</strong>
-            <span><i class="status-dot" aria-hidden="true"></i><span id="agentStatus">官方宠物客服 · 7×24 小时实时响应</span></span>
+            <span><i class="status-dot" aria-hidden="true"></i><span id="agentStatus">宠物智能生活馆 · 7×24 小时在线服务</span></span>
           </div>
           <div class="topbar-actions">
-            <nav class="page-nav" aria-label="全局页面导航" data-app-navigation>
-              <a href="/admin">管理后台</a>
-            </nav>
             <button class="new-chat" id="newChatButton" type="button">＋ 新建会话</button>
           </div>
         </header>

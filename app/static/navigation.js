@@ -4,7 +4,10 @@
   const ADMIN_TOKEN_KEY = "pawhelp.adminToken";
   const customerPage = location.pathname === "/";
   const pages = customerPage
-    ? [["/admin", "管理后台"]]
+    ? [
+        ["/", "买家客服前台"],
+        ["/rag-eval", "检索评测与运营后台 ↗"],
+      ]
     : [
         ["/kb", "知识库"],
         ["/review", "知识审核"],
@@ -65,7 +68,7 @@
     const hint = document.createElement("p");
     hint.className = "muted";
     hint.textContent =
-      "本机同源访问免密直连；局域网或远程访问请输入管理员访问密钥（仅保存在当前标签页会话）。";
+      "本机同源访问自动免密；在线公开演示环境默认开放只读浏览，维护人员可输入管理员密钥解锁写操作。";
     const input = document.createElement("input");
     input.type = "password";
     input.autocomplete = "off";

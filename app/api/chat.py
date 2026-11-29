@@ -7,7 +7,7 @@ from random import Random
 from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import PositiveInt
 from sqlalchemy import select
@@ -15,6 +15,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.api.auth import authorize, bind_admin_settings
+from app.api.rate_limit import ChatRateLimiter
 from app.config import Settings
 from app.context import ContextBudgetExceeded
 from app.database.models import Message
@@ -64,6 +65,12 @@ def chat_router(
     """Create routes bound to explicit application-owned dependencies."""
 
     router = APIRouter(tags=["conversations"])
+    rate_limiter = ChatRateLimiter(
+        per_minute=getattr(settings, "chat_rate_limit_per_minute", 0),
+        per_day=getattr(settings, "chat_rate_limit_per_day", 0),
+        global_daily_limit=getattr(settings, "chat_global_daily_limit", 0),
+        trust_proxy_headers=getattr(settings, "chat_trust_proxy_headers", False),
+    )
     extractor = AfterSalesExtractor(
         model,  # type: ignore[arg-type]
         method=settings.structured_output_method,
@@ -87,7 +94,10 @@ def chat_router(
             ) from error
 
     @router.post("/v1/chat/stream")
-    async def stream_chat(request: ChatRequest) -> StreamingResponse:
+    async def stream_chat(
+        request: ChatRequest, http_request: Request
+    ) -> StreamingResponse:
+        rate_limiter.check_and_consume(http_request)
         try:
             turn = await tool_chat_service.prepare_turn(request)
         except ConversationNotFound as error:
@@ -207,6 +217,7 @@ def chat_router(
     async def select_order(
         conversation_id: PositiveInt,
         request: OrderSelectionRequest,
+        http_request: Request,
     ) -> StreamingResponse:
         try:
             async with session_factory() as session:
@@ -235,6 +246,7 @@ def chat_router(
             raise HTTPException(
                 status_code=409, detail={"code": "order_selection_not_pending"}
             )
+        rate_limiter.check_and_consume(http_request)
 
         async def event_bytes() -> AsyncGenerator[bytes, None]:
             try:
@@ -390,7 +402,9 @@ def chat_router(
 
     @router.post("/v1/conversations/{conversation_id}/confirm-ticket")
     async def confirm_ticket(
-        conversation_id: PositiveInt, request: TicketConfirmationRequest
+        conversation_id: PositiveInt,
+        request: TicketConfirmationRequest,
+        http_request: Request,
     ) -> StreamingResponse:
         try:
             async with session_factory() as session:
@@ -414,6 +428,7 @@ def chat_router(
             raise HTTPException(
                 status_code=409, detail={"code": "ticket_confirmation_not_pending"}
             )
+        rate_limiter.check_and_consume(http_request)
 
         async def event_bytes() -> AsyncGenerator[bytes, None]:
             try:

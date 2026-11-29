@@ -93,3 +93,12 @@ node scripts/check_frontend.cjs
 `pytest` 使用脚本化的假模型和内存检查点，不调用付费模型、不读取本机 `.env`；MySQL 集成测试需要 `TEST_DATABASE_URL` 指向一个已迁移到最新版本的一次性数据库，否则跳过，不要指向业务库 `pawhelp`。后两条只检查源码与配置。GitHub Actions CI 挂载 `mysql:8.4` 服务容器执行数据库迁移并运行完整 `pytest`（含全部 MySQL 集成测试）及后两项静态检查。
 
 本机后台控制不是公网认证。服务绑定回环地址，不把 8000/8110 直接暴露互联网。凭据与私人数据不上传 GitHub；先检查历史记录再发布。
+
+## 公开部署注意事项
+
+对外开放完整版服务时，在 `.env` 或部署平台的 Secrets 中设置以下配置。密钥只放在这两处，不要提交到仓库。
+
+- **大模型**：`CHAT_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai`、`OPENAI_MODEL=gemini-2.5-flash`、`OPENAI_API_KEY=<Google AI Studio Key>`。检测到 Gemini 接口时，结构化输出会自动改用 `function_calling`。国内网络在本机调试时需配置 `HTTPS_PROXY`。
+- **证据核验**：`EVIDENCE_JUDGE=jev` 与 `TYPESAFE_API_KEY`。Jev 超时、报错或校准不匹配时自动交回大模型判断。访客的问题会发送给 TypeSafe。
+- **防刷**：`CHAT_RATE_LIMIT_PER_MINUTE=5`、`CHAT_RATE_LIMIT_PER_DAY=25`、`CHAT_GLOBAL_DAILY_LIMIT=200`。计数保存在进程内存中，服务重启后清零，只是第一道防线；真正的费用上限要在 Google Cloud 控制台为 Generative Language API 设置每日请求配额。服务部署在反向代理之后时设置 `CHAT_TRUST_PROXY_HEADERS=true`，否则所有访客会被当成同一个 IP；开启后只采信代理追加在 `X-Forwarded-For` 最右侧的地址。
+- **后台只读**：`PUBLIC_DEMO_READONLY=true`。访客可以浏览全部后台页面，所有写操作返回 403；携带 `ADMIN_TOKEN` 的请求不受限制。

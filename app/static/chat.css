@@ -6,19 +6,48 @@ body {
 
 .page {
   height: 100%;
-  padding: 24px;
-  display: grid;
-  place-items: center;
+  padding: 14px 24px 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.portfolio-bar {
+  width: min(1280px, 100%);
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.portfolio-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border: 1.5px solid var(--ink);
+  background: var(--amber-soft);
+  font: 700 12px/1.4 var(--font-sans);
+  color: var(--text);
+}
+
+.portfolio-bar [data-app-navigation].app-nav a {
+  min-height: 32px;
+  padding: 4px 12px;
+  font-size: 12.5px;
 }
 
 .app-shell {
   width: min(1280px, 100%);
-  height: min(880px, calc(100vh - 48px));
-  height: min(880px, calc(100dvh - 48px));
+  flex: 1 1 auto;
+  max-height: 850px;
+  min-height: 0;
   display: grid;
-  grid-template-columns: 272px minmax(0, 1fr);
+  grid-template-columns: 278px minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
-  gap: 24px;
+  gap: 22px;
 }
 
 /* ---------- Sidebar ---------- */
@@ -103,9 +132,14 @@ body {
 }
 
 .conversation-list:empty::before {
-  content: "暂无历史咨询记录";
+  content: "暂无历史咨询，发送首条消息后自动保存在此";
+  display: block;
+  padding: 10px 12px;
+  border: 1.5px solid var(--rule);
+  background: var(--surface);
   color: var(--muted);
-  font-size: 13px;
+  font-size: 12.5px;
+  line-height: 1.5;
 }
 
 .session-button {
@@ -150,6 +184,80 @@ body {
 /* Legacy preview card: JS still writes #conversationPreview, the sidebar list replaced it. */
 .sidebar .conversation-card {
   display: none;
+}
+
+/* Buyer recent orders quick panel */
+.sidebar-orders {
+  flex: 0 0 auto;
+  padding: 11px 12px;
+  border: var(--line);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.sidebar-orders[hidden] {
+  display: none;
+}
+
+.sidebar-orders-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.sidebar-orders-head strong {
+  padding: 0 6px;
+  border: 1.5px solid var(--ink);
+  background: var(--pink-soft);
+  font-size: 12px;
+}
+
+.sidebar-orders-head span {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.sidebar-order-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.sidebar-order-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 1.5px solid var(--ink);
+  background: var(--bg);
+  text-align: left;
+  transition: transform var(--ease), background var(--ease);
+}
+
+.sidebar-order-item:hover {
+  background: var(--sky-soft);
+  transform: translate(1px, 1px);
+}
+
+.sidebar-order-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.sidebar-order-top strong {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.sidebar-order-item small {
+  color: var(--muted);
+  font: 500 11.5px/1.35 var(--font-mono);
 }
 
 /* Clean sticky-note card without nested dashed clutter */
@@ -609,8 +717,8 @@ body {
 
 /* Manga Service Ticket Stub (Ticket Confirmation Card) */
 .order-choice-list[data-ticket-preview] {
-  grid-template-columns: 1fr auto auto;
-  align-items: center;
+  display: flex;
+  flex-direction: column;
   gap: 10px;
   padding: 14px 16px;
   border: var(--line);
@@ -619,7 +727,6 @@ body {
 }
 
 .ticket-receipt-head {
-  grid-column: 1 / -1;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -640,32 +747,48 @@ body {
 }
 
 .order-choice-list[data-ticket-preview] p {
-  grid-column: 1 / -1;
   margin: 0;
   font-size: 14px;
   line-height: 1.65;
 }
 
-.order-choice-list[data-ticket-preview] .order-choice {
-  width: auto;
-  min-height: 38px;
-  padding: 0 18px;
-  display: inline-flex;
+.ticket-confirm-actions {
+  display: flex;
   align-items: center;
-  justify-content: center;
-  background: var(--surface);
-  text-align: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 4px;
 }
 
-.order-choice-list[data-ticket-preview] .order-choice:first-of-type {
-  grid-column: 3;
-  order: 2;
+.ticket-confirm-btn {
+  min-height: 38px;
+  padding: 0 16px;
+  border: var(--line);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  font-size: 13.5px;
+  font-weight: 700;
+  transition: transform var(--ease), box-shadow var(--ease), background var(--ease);
+}
+
+.ticket-confirm-btn.primary {
   background: var(--pink);
 }
 
-.order-choice-list[data-ticket-preview] .order-choice:last-of-type {
-  grid-column: 2;
-  order: 1;
+.ticket-confirm-btn:hover:not(:disabled) {
+  box-shadow: none;
+  transform: translate(2px, 2px);
+}
+
+.ticket-confirm-btn.secondary:hover:not(:disabled) {
+  background: var(--surface-subtle);
+}
+
+.ticket-confirm-btn:disabled {
+  cursor: default;
+  opacity: .68;
+  box-shadow: none;
 }
 
 /* ---------- Modals ---------- */
@@ -1078,10 +1201,16 @@ body {
 @keyframes typing-pulse { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
 
 @media (max-width: 760px) {
-  .page { padding: 0; }
+  .page { padding: 0; gap: 0; }
+  .portfolio-bar {
+    padding: 8px 12px;
+    border-bottom: var(--line);
+    background: var(--amber-soft);
+  }
+  .portfolio-pill { display: none; }
   .app-shell {
-    height: 100vh;
-    height: 100dvh;
+    width: 100%;
+    max-height: none;
     gap: 0;
     grid-template-columns: 1fr;
     grid-template-rows: auto minmax(0, 1fr);
@@ -1092,7 +1221,7 @@ body {
     border-bottom: var(--line);
     background: var(--surface);
   }
-  .sidebar .brand, .sidebar-note { display: none; }
+  .sidebar .brand, .sidebar-orders, .sidebar-note { display: none; }
   .sidebar-label { margin: 0; font-size: 11px; }
   .conversation-list { flex-direction: row; overflow-x: auto; padding: 0 4px 6px 0; }
   .session-button { width: 180px; padding: 6px 10px; font-size: 13px; }

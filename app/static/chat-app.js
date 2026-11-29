@@ -30,7 +30,9 @@
   const refundCancel = document.querySelector("#refundCancel");
   const refundSubmit = document.querySelector("#refundSubmit");
 
-  const DEFAULT_AGENT_STATUS = "官方宠物客服 · 7×24 小时实时响应";
+  const DEFAULT_AGENT_STATUS = "宠物智能生活馆 · 7×24 小时在线服务";
+  const sidebarOrdersSection = document.querySelector("#sidebarOrdersSection");
+  const sidebarOrderList = document.querySelector("#sidebarOrderList");
   const USER_ID_KEY = "pawhelp.userId";
   const CONVERSATION_ID_KEY = "pawhelp.conversationId";
   const FEEDBACK_KEY = "pawhelp.messageFeedback.server";
@@ -44,26 +46,26 @@
     {
       tag: "📦 订单物流",
       title: "查询我的订单与物流进度",
-      desc: "追踪包裹动态与异常滞留催件",
+      desc: "多笔订单自动弹出小票点选核对",
       prompt: "帮我查询一下我的订单和最新物流进度",
     },
     {
-      tag: "🔄 退换政策",
-      title: "7天无理由退换货规则",
-      desc: "拆封要求、适用范围与运费承担说明",
-      prompt: "7天无理由退换货有什么条件和运费规则？",
-    },
-    {
       tag: "🛠️ 保修寄修",
-      title: "智能喂食器/猫砂盆保修与寄修",
-      desc: "整机质保期限、故障自查与寄修指引",
-      prompt: "智能猫砂盆和喂食器保修期多久？故障怎么寄修？",
+      title: "智能设备保修与故障寄修",
+      desc: "官方售后条款检索与原文依据溯源",
+      prompt: "宠物饮水机和智能喂食器保修期多久？故障怎么寄修？",
     },
     {
-      tag: "🧾 发票运费",
-      title: "电子发票开具与运费说明",
-      desc: "开票入口、抬头修改及包邮门槛",
-      prompt: "电子发票怎么申请开具？包邮和运费怎么算？",
+      tag: "📋 登记工单",
+      title: "商品破损登记专属售后工单",
+      desc: "写操作自动生成确认小票防误提",
+      prompt: "订单 1001 收到的猫爬架立柱有破损，请帮我登记一个售后工单处理",
+    },
+    {
+      tag: "🛡️ 服务边界",
+      title: "咨询未开通的上门洗护服务",
+      desc: "超纲问题诚实拒答并提供人工兜底",
+      prompt: "请问你们店支持预约师傅上门给猫咪洗澡美容吗？",
     },
   ];
 
@@ -556,10 +558,12 @@
       button.textContent = action;
       button.addEventListener("click", async () => {
         if (action === "转人工") {
-          if (!window.confirm("当前环境将为您展示模拟人工客服接入效果，是否继续？")) return;
           button.disabled = true;
-          addMessage("assistant", "已为您转接在线客服专席（演示模式）");
-          addMessage("assistant", "您好，这里是模拟人工客服专席。正式环境中可直接接入真人售后顾问为您跟进。");
+          button.textContent = "已呼叫专席";
+          addMessage(
+            "assistant",
+            "正在为您呼叫值班售后专员（当前排队第 1 位）…\n当前为在线作品演示环境，暂未接入真人坐席；您可直接点击「建工单」留下具体诉求，系统将为您生成专属跟进单号。",
+          );
           return;
         }
         if (action === "申请退款") {
@@ -709,7 +713,7 @@
     addDayLabel();
     const welcome = addMessage(
       "assistant",
-      "你好呀，我是 PawHelp 客服小喵 🐾\n订单物流追踪、智能宠物设备排障、退换货或发票咨询都可以交给我，点下方快捷贴纸即可一键提问：",
+      "您好，欢迎来到 PawHelp 宠物智能生活馆，我是客服小喵 🐾\n订单物流追踪、智能设备排障寄修、退换货政策或售后工单登记都可以交给我，点选下方快捷贴纸或左侧订单即可一键发起咨询：",
     );
     welcome.row.id = "welcomeGreeting";
     addSuggestions();
@@ -1021,7 +1025,7 @@
       body.className = "order-receipt-body";
       const product = document.createElement("strong");
       product.className = "order-product-name";
-      product.textContent = order.item || order.product || "PawHelp 官方宠物商品";
+      product.textContent = order.item || order.product || "PawHelp 宠物智能生活馆商品";
       const amount = document.createElement("span");
       amount.className = "order-amount";
       amount.textContent = `¥${order.amount || "—"}`;
@@ -1075,17 +1079,20 @@
     description.textContent = `诉求详情：${payload.description}`;
     card.append(head, description);
 
-    for (const [text, confirmed] of [
-      ["确认提交", true],
-      ["取消", false],
+    const actionsBar = document.createElement("div");
+    actionsBar.className = "ticket-confirm-actions";
+    for (const [text, confirmed, variant] of [
+      ["取消", false, "secondary"],
+      ["确认提交工单", true, "primary"],
     ]) {
       const button = document.createElement("button");
       button.type = "button";
-      button.className = "order-choice";
+      button.className = `ticket-confirm-btn ${variant}`;
       button.textContent = text;
       button.addEventListener("click", () => resumeTicketConfirmation(payload, confirmed, card));
-      card.appendChild(button);
+      actionsBar.appendChild(button);
     }
+    card.appendChild(actionsBar);
     assistant.actions.appendChild(card);
     scrollToLatest();
   }
@@ -1336,9 +1343,63 @@
     if (event.target === refundModal) closeRefundForm();
   });
 
+  function buildOrderQuickPrompt(order) {
+    const orderId = String(order.order_id || "").trim();
+    const product = String(order.item || order.product || "商品").trim();
+    if (order.status === "shipped") {
+      return `帮我查一下订单 ${orderId}（${product}）的最新物流进度`;
+    }
+    if (order.status === "delivered") {
+      return `我的订单 ${orderId}（${product}）已经签收了，想咨询一下退换货或保修规则`;
+    }
+    return `帮我查看一下订单 ${orderId}（${product}）的当前状态`;
+  }
+
+  async function refreshOwnedOrders() {
+    if (!sidebarOrdersSection || !sidebarOrderList) return;
+    try {
+      const response = await fetch("/v1/orders", { headers: { "X-Demo-User-Id": userId } });
+      if (!response.ok) return;
+      const rows = await response.json();
+      if (!Array.isArray(rows) || !rows.length) return;
+      const prioritized = [...rows].sort((a, b) => {
+        const rank = (s) => (s === "shipped" ? 0 : s === "delivered" ? 1 : 2);
+        return rank(a.status) - rank(b.status);
+      });
+      sidebarOrderList.replaceChildren();
+      for (const order of prioritized.slice(0, 3)) {
+        if (!order || !/^\d{4,20}$/.test(String(order.order_id))) continue;
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "sidebar-order-item";
+
+        const top = document.createElement("span");
+        top.className = "sidebar-order-top";
+        const name = document.createElement("strong");
+        name.textContent = order.item || order.product || `订单 #${order.order_id}`;
+        const statusText = order.status_label || "处理中";
+        const badge = document.createElement("span");
+        badge.className = `order-status-stamp${orderStatusModifier(statusText)}`;
+        badge.textContent = statusText;
+        top.append(name, badge);
+
+        const meta = document.createElement("small");
+        meta.textContent = `单号 #${order.order_id} · ¥${order.amount || "—"}`;
+
+        button.append(top, meta);
+        button.addEventListener("click", () => sendMessage(buildOrderQuickPrompt(order)));
+        sidebarOrderList.appendChild(button);
+      }
+      sidebarOrdersSection.hidden = sidebarOrderList.childElementCount === 0;
+    } catch (_) {
+      /* offline static fixture servers do not implement /v1/orders */
+    }
+  }
+
   resizeInput();
   hydrateConversation();
   refreshConversationList();
+  refreshOwnedOrders();
 })().catch(() => {
   const warning = document.createElement("p");
   warning.className = "init-warning";
