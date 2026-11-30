@@ -1175,6 +1175,7 @@
         applyToolTrace(assistant, data.tool_trace);
         renderSuggestedActions(assistant, data.suggested_actions, data.message_id, data.related_order_id);
         completed = true;
+        contextStatus.refresh();
         refreshConversationTitle();
       } else if (event === "error") {
         throw new PublicFacingError(data.message || "客服小喵刚刚忙线了，请稍后再试一下。");

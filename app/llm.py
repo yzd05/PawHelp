@@ -28,8 +28,93 @@ def _is_gemini_endpoint(base_url: str, model_name: str) -> bool:
     )
 
 
+def _supports_gemini_disable_thinking(model_name: str) -> bool:
+    lowered = model_name.strip().lower().rsplit("/", 1)[-1]
+    return lowered.startswith("gemini-2.5-flash")
+
+
+_UNSUPPORTED_GEMINI_SCHEMA_KEYS = frozenset(
+    {
+        "additionalProperties",
+        "$defs",
+        "definitions",
+        "$schema",
+        "default",
+        "title",
+        "minLength",
+        "maxLength",
+        "pattern",
+    }
+)
+
+
+def _sanitize_gemini_schema(schema: dict[str, Any]) -> dict[str, Any]:
+    """Flatten Pydantic JSON Schema to the OpenAPI 3.0 subset accepted by Gemini function declarations."""
+
+    defs: dict[str, dict[str, Any]] = {}
+    for defs_key in ("$defs", "definitions"):
+        raw_defs = schema.get(defs_key)
+        if isinstance(raw_defs, dict):
+            for name, target in raw_defs.items():
+                if isinstance(target, dict):
+                    defs[name] = target
+
+    def _clean(node: Any) -> tuple[Any, bool]:
+        if isinstance(node, list):
+            return [_clean(item)[0] for item in node], False
+        if not isinstance(node, dict):
+            return node, False
+
+        if isinstance(node.get("$ref"), str):
+            ref_name = node["$ref"].rsplit("/", 1)[-1]
+            ref_target = defs.get(ref_name)
+            if isinstance(ref_target, dict):
+                merged_ref = {**ref_target, **{k: v for k, v in node.items() if k != "$ref"}}
+                return _clean(merged_ref)
+
+        for union_key in ("anyOf", "oneOf"):
+            branches = node.get(union_key)
+            if isinstance(branches, list):
+                non_null = [
+                    b for b in branches if not (isinstance(b, dict) and b.get("type") == "null")
+                ]
+                has_null = len(non_null) < len(branches)
+                if len(non_null) == 1 and isinstance(non_null[0], dict):
+                    merged_union = {
+                        **non_null[0],
+                        **{k: v for k, v in node.items() if k != union_key},
+                    }
+                    cleaned_union, _ = _clean(merged_union)
+                    return cleaned_union, has_null
+
+        nullable_props: set[str] = set()
+        cleaned: dict[str, Any] = {}
+        for key, value in node.items():
+            if key in _UNSUPPORTED_GEMINI_SCHEMA_KEYS:
+                continue
+            if key == "properties" and isinstance(value, dict):
+                props: dict[str, Any] = {}
+                for prop_name, prop_schema in value.items():
+                    cleaned_prop, is_nullable = _clean(prop_schema)
+                    props[prop_name] = cleaned_prop
+                    if is_nullable:
+                        nullable_props.add(prop_name)
+                cleaned[key] = props
+            else:
+                cleaned[key], _ = _clean(value)
+
+        if nullable_props and isinstance(cleaned.get("required"), list):
+            cleaned["required"] = [r for r in cleaned["required"] if r not in nullable_props]
+            if not cleaned["required"]:
+                cleaned.pop("required", None)
+        return cleaned, False
+
+    sanitized, _ = _clean(schema)
+    return sanitized if isinstance(sanitized, dict) else schema
+
+
 class _CompatibleChatOpenAI(ChatOpenAI):
-    """Upgrade bare json_mode to schema-bound function_calling on Gemini endpoints."""
+    """Adapt OpenAI structured-output and tool-calling payloads for Gemini endpoints."""
 
     def with_structured_output(
         self,
@@ -48,6 +133,43 @@ class _CompatibleChatOpenAI(ChatOpenAI):
             method=effective_method,  # type: ignore[arg-type]
             **kwargs,
         )
+
+    def _get_request_payload(
+        self,
+        input_: Any,
+        *,
+        stop: list[str] | None = None,
+        **kwargs: Any,
+    ) -> dict[str, Any]:
+        payload = super()._get_request_payload(input_, stop=stop, **kwargs)
+        base_url = str(self.openai_api_base or "")
+        model_name = str(self.model_name or "")
+        if not _is_gemini_endpoint(base_url, model_name):
+            return payload
+
+        payload.pop("parallel_tool_calls", None)
+        if _supports_gemini_disable_thinking(model_name):
+            payload.setdefault("reasoning_effort", "none")
+        elif (
+            isinstance(payload.get("max_completion_tokens"), int)
+            and payload["max_completion_tokens"] < 4096
+        ):
+            payload["max_completion_tokens"] = 4096
+
+        if isinstance(payload.get("tools"), list):
+            cleaned_tools: list[Any] = []
+            for tool in payload["tools"]:
+                if not isinstance(tool, dict) or not isinstance(tool.get("function"), dict):
+                    cleaned_tools.append(tool)
+                    continue
+                fn = dict(tool["function"])
+                if not fn.get("description"):
+                    fn["description"] = f"Return structured {fn.get('name', 'tool')} arguments."
+                if isinstance(fn.get("parameters"), dict):
+                    fn["parameters"] = _sanitize_gemini_schema(fn["parameters"])
+                cleaned_tools.append({**tool, "function": fn})
+            payload["tools"] = cleaned_tools
+        return payload
 
 
 def create_chat_model(

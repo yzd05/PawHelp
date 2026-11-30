@@ -81,6 +81,48 @@ def test_gemini_upgrades_legacy_json_mode_while_preserving_other_providers(
     assert captured == ["function_calling", "json_mode"]
 
 
+def test_gemini_request_payload_strips_unsupported_schema_keys_and_disables_flash_thinking() -> None:
+    from langchain_core.messages import HumanMessage
+    from app.extraction import AfterSalesExtraction
+    from app.llm import create_fast_chat_model
+    from app.workflow.titles import TitleResult
+    from app.workflow.understanding import IntentDecision
+
+    gemini_settings = Settings(
+        chat_base_url="https://generativelanguage.googleapis.com/v1beta/openai",
+        openai_model="gemini-2.5-flash",
+        openai_api_key="test-key",
+        database_url=DATABASE_URL,
+        structured_output_method="json_mode",
+    )
+    model = create_fast_chat_model(gemini_settings)
+
+    for schema_cls in (IntentDecision, AfterSalesExtraction, TitleResult):
+        runnable = model.with_structured_output(schema_cls, method="json_mode")
+        bound = runnable.first
+        payload = bound.bound._get_request_payload([HumanMessage(content="test")], **bound.kwargs)
+        assert "parallel_tool_calls" not in payload
+        assert payload["reasoning_effort"] == "none"
+        fn = payload["tools"][0]["function"]
+        assert fn["description"]
+        params = fn["parameters"]
+        assert "additionalProperties" not in params
+        assert "$defs" not in params
+        for prop_schema in params["properties"].values():
+            assert "additionalProperties" not in prop_schema
+            assert "$ref" not in prop_schema
+            assert "anyOf" not in prop_schema
+            assert "default" not in prop_schema
+
+    title_runnable = model.with_structured_output(TitleResult, method="json_mode")
+    title_bound = title_runnable.first
+    title_payload = title_bound.bound._get_request_payload(
+        [HumanMessage(content="test")], **title_bound.kwargs
+    )
+    assert "title" in title_payload["tools"][0]["function"]["parameters"]["properties"]
+
+
+
 def _limited_app(limiter: ChatRateLimiter) -> FastAPI:
     app = FastAPI()
 
