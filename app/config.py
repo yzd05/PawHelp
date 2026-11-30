@@ -72,6 +72,11 @@ class Settings(BaseSettings):
     vectorize_batch_size: PositiveInt = 16
     milvus_uri: str = "http://127.0.0.1:19530"
     milvus_token: SecretStr = SecretStr("")
+    retrieval_backend: Literal["local", "api"] = "local"
+    retrieval_api_base_url: str = "https://api.siliconflow.cn/v1"
+    retrieval_api_key: SecretStr = SecretStr("")
+    retrieval_api_timeout_seconds: float = Field(default=20.0, gt=0, le=120)
+    retrieval_api_rerank_logits: bool = False
     milvus_hybrid_collection: str = "knowledge_hybrid"
     knowledge_rerank_threshold: float = Field(default=0.1, ge=0, le=1)
     dense_recall_limit: PositiveInt = 50
@@ -126,6 +131,15 @@ class Settings(BaseSettings):
             self.typesafe_api_key and self.typesafe_api_key.get_secret_value().strip()
         ):
             raise ValueError("EVIDENCE_JUDGE=jev/shadow 需要设置 TYPESAFE_API_KEY")
+        return self
+
+    @model_validator(mode="after")
+    def _retrieval_api_needs_key(self) -> "Settings":
+        if self.retrieval_backend == "api":
+            if not self.retrieval_api_key.get_secret_value().strip():
+                raise ValueError("RETRIEVAL_BACKEND=api 需要设置 RETRIEVAL_API_KEY")
+            if self.evidence_calibration_path == "config/evidence-calibration.json":
+                self.evidence_calibration_path = "config/evidence-calibration.api.json"
         return self
 
     model_config = SettingsConfigDict(

@@ -30,6 +30,7 @@ from app.evaluation.retrieval_quality import (
     write_report,
 )
 from app.knowledge.embedding import BgeM3Embedder
+from app.knowledge.model_backends import build_embedder, build_reranker
 from app.knowledge.query_understanding import (
     IdentityQueryUnderstanding,
     QueryUnderstandingService,
@@ -145,18 +146,9 @@ async def run_retrieval_evaluation(
     )
     if not normalize_queries:
         planner = IdentityQueryUnderstanding()
-    active_embedder = embedder or BgeM3Embedder(
-        settings.embedding_model,
-        batch_size=settings.embedding_batch_size,
-        max_length=settings.embedding_max_length,
-    )
+    active_embedder = embedder or build_embedder(settings)
     active_vector_store = vector_store or MilvusKnowledgeStore.from_settings(settings)
-    active_reranker = reranker or BgeReranker(
-        settings.reranker_model,
-        batch_size=settings.reranker_batch_size,
-        query_max_length=settings.reranker_query_max_length,
-        passage_max_length=settings.reranker_passage_max_length,
-    )
+    active_reranker = reranker or build_reranker(settings)
     search = HybridKnowledgeSearch(
         factory,
         active_embedder,

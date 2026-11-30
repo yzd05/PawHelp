@@ -17,9 +17,8 @@ from app.config import get_settings
 from app.database.models import KnowledgeChunk
 from app.database.session import create_async_engine_from_settings, create_session_factory
 from app.knowledge.consistency import KnowledgeConsistencyChecker
-from app.knowledge.embedding import BgeM3Embedder
+from app.knowledge.model_backends import build_embedder, build_reranker
 from app.knowledge.query_understanding import IdentityQueryUnderstanding
-from app.knowledge.reranking import BgeReranker
 from app.knowledge.search import HybridKnowledgeSearch
 from app.knowledge.vector_store import MilvusKnowledgeStore
 from app.llm import create_chat_model
@@ -42,12 +41,9 @@ async def run(repeats: int) -> bool:
     cases = [json.loads(line) for line in CASES_PATH.read_text(encoding="utf-8").splitlines() if line.strip()]
     search = HybridKnowledgeSearch(
         factory,
-        BgeM3Embedder(settings.embedding_model, batch_size=settings.embedding_batch_size,
-                      max_length=settings.embedding_max_length),
+        build_embedder(settings),
         MilvusKnowledgeStore.from_settings(settings),
-        BgeReranker(settings.reranker_model, batch_size=settings.reranker_batch_size,
-                    query_max_length=settings.reranker_query_max_length,
-                    passage_max_length=settings.reranker_passage_max_length),
+        build_reranker(settings),
         IdentityQueryUnderstanding(), confidence_threshold=settings.knowledge_rerank_threshold,
         dense_limit=settings.dense_recall_limit, bm25_limit=settings.bm25_recall_limit,
         rerank_limit=settings.rerank_limit,

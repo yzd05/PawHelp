@@ -1,13 +1,17 @@
 # syntax=docker/dockerfile:1
-# CPU image for public deployment (e.g. Hugging Face Spaces). MySQL and Milvus are external
-# services configured through DATABASE_URL / MILVUS_URI / MILVUS_TOKEN at runtime.
+# Slim container image for public deployment (e.g. Hugging Face Spaces free CPU tier).
+# By default (LOCAL_BGE_MODELS=0), BGE embedding & reranking run via RETRIEVAL_BACKEND=api
+# so the image avoids ~5 GB of PyTorch + local BGE weights and starts in seconds.
 FROM python:3.12-slim
+
+ARG LOCAL_BGE_MODELS=0
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PYTHONUTF8=1 \
     PIP_NO_CACHE_DIR=1 \
     HF_HOME=/opt/hf-cache \
+    RETRIEVAL_BACKEND=api \
     PORT=7860
 
 RUN apt-get update \
@@ -18,20 +22,21 @@ COPY --from=ghcr.io/astral-sh/uv:0.11.18 /uv /usr/local/bin/uv
 
 WORKDIR /app
 
-# Locked versions for everything except torch: the lock pins the CUDA build, the image uses CPU.
 COPY pyproject.toml uv.lock ./
-RUN uv export --locked --no-dev --no-hashes --no-annotate --no-emit-project \
-        --no-emit-package torch -o /tmp/requirements.txt \
-    && grep -vE '^(nvidia-|triton|cuda-)' /tmp/requirements.txt > /tmp/requirements-cpu.txt \
-    && pip install "torch==2.14.0" --index-url https://download.pytorch.org/whl/cpu \
-    && pip install -r /tmp/requirements-cpu.txt \
-    && rm /tmp/requirements*.txt
-
-# Bake BGE weights into the image so a cold start does not download 3.3 GB.
-ARG BAKE_MODELS=1
-RUN if [ "$BAKE_MODELS" = "1" ]; then \
-        python -c "from huggingface_hub import snapshot_download as d; d('BAAI/bge-m3'); d('BAAI/bge-reranker-v2-m3')"; \
-    fi
+RUN if [ "$LOCAL_BGE_MODELS" = "1" ]; then \
+        uv export --locked --no-dev --no-hashes --no-annotate --no-emit-project \
+            --no-emit-package torch -o /tmp/requirements.txt \
+        && grep -vE '^(nvidia-|triton|cuda-)' /tmp/requirements.txt > /tmp/requirements-filtered.txt \
+        && pip install "torch==2.14.0" --index-url https://download.pytorch.org/whl/cpu \
+        && pip install -r /tmp/requirements-filtered.txt \
+        && python -c "from huggingface_hub import snapshot_download as d; d('BAAI/bge-m3'); d('BAAI/bge-reranker-v2-m3')"; \
+    else \
+        uv export --locked --no-dev --no-hashes --no-annotate --no-emit-project \
+            --no-emit-package torch --no-emit-package flagembedding -o /tmp/requirements.txt \
+        && grep -viE '^(torch|flagembedding|sentence-transformers|transformers|peft|datasets|accelerate|scipy|scikit-learn|safetensors|tokenizers|huggingface-hub|nvidia-|triton|cuda-)' /tmp/requirements.txt > /tmp/requirements-filtered.txt \
+        && pip install -r /tmp/requirements-filtered.txt; \
+    fi \
+    && rm -f /tmp/requirements*.txt
 
 COPY alembic.ini ./
 COPY alembic ./alembic

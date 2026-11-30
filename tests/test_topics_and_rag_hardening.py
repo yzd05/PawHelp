@@ -1268,11 +1268,11 @@ async def test_evaluation_reuses_injected_models_deduplicates_planner_and_aligns
     # 3) run_retrieval_evaluation reuses injected embedder/reranker/vector_store/session_factory
     # without instantiating duplicate BGE models or disposing caller's engine.
     monkeypatch.setattr(
-        "app.evaluation.runtime.BgeM3Embedder",
+        "app.evaluation.runtime.build_embedder",
         lambda *a, **kw: (_ for _ in ()).throw(AssertionError("must reuse injected embedder")),
     )
     monkeypatch.setattr(
-        "app.evaluation.runtime.BgeReranker",
+        "app.evaluation.runtime.build_reranker",
         lambda *a, **kw: (_ for _ in ()).throw(AssertionError("must reuse injected reranker")),
     )
     monkeypatch.setattr(

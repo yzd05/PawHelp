@@ -37,11 +37,10 @@ from app.config import Settings
 from app.context import ContextBudgetExceeded, PreparedContext
 from app.database.models import ToolAuditLog
 from app.knowledge.confidence import EvidenceGate
-from app.knowledge.embedding import BgeM3Embedder
 from app.knowledge.evidence import EvidenceSufficiencyChecker
 from app.knowledge.jev_evidence import build_evidence_checker
+from app.knowledge.model_backends import build_embedder, build_reranker
 from app.knowledge.pipeline import KnowledgeEvidencePipeline, QuestionSplitter
-from app.knowledge.reranking import BgeReranker
 from app.knowledge.search import HybridKnowledgeSearch, KnowledgeSearch
 from app.knowledge.vector_store import MilvusKnowledgeStore
 from app.llm import create_fast_chat_model
@@ -159,18 +158,9 @@ class WorkflowChatService:
         self._orders = order_data or OrderData(session_factory)
         self._knowledge_search = knowledge_search or HybridKnowledgeSearch(
             session_factory,
-            BgeM3Embedder(
-                settings.embedding_model,
-                batch_size=settings.embedding_batch_size,
-                max_length=settings.embedding_max_length,
-            ),
+            build_embedder(settings),
             MilvusKnowledgeStore.from_settings(settings),
-            BgeReranker(
-                settings.reranker_model,
-                batch_size=settings.reranker_batch_size,
-                query_max_length=settings.reranker_query_max_length,
-                passage_max_length=settings.reranker_passage_max_length,
-            ),
+            build_reranker(settings),
             confidence_threshold=settings.knowledge_rerank_threshold,
             dense_limit=settings.dense_recall_limit,
             bm25_limit=settings.bm25_recall_limit,

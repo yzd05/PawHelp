@@ -33,6 +33,7 @@ from app.evaluation.runtime import DEFAULT_GENERATION_STRATEGIES
 from app.flywheel import Flywheel
 from app.knowledge.consistency import KnowledgeConsistencyChecker
 from app.knowledge.embedding import BgeM3Embedder
+from app.knowledge.model_backends import ApiBgeM3Embedder, ApiBgeReranker, build_embedder, build_reranker
 from app.knowledge.mining import ConversationKnowledgeExtractor
 from app.knowledge.query_understanding import (
     IdentityQueryUnderstanding,
@@ -87,7 +88,9 @@ class _SecurityHeadersMiddleware:
         await self.app(scope, receive, send_with_security_headers)
 
 
-async def warm_knowledge_models(embedder: BgeM3Embedder, reranker: BgeReranker) -> None:
+async def warm_knowledge_models(
+    embedder: BgeM3Embedder | ApiBgeM3Embedder, reranker: BgeReranker | ApiBgeReranker
+) -> None:
     """Load BGE weights in the background; a chat arriving earlier waits on the load lock."""
 
     started = time.perf_counter()
@@ -175,18 +178,9 @@ def create_app(
         active_session_factory = create_session_factory(owned_engine)
     else:
         active_session_factory = session_factory
-    embedder = BgeM3Embedder(
-        active_settings.embedding_model,
-        batch_size=active_settings.embedding_batch_size,
-        max_length=active_settings.embedding_max_length,
-    )
+    embedder = build_embedder(active_settings)
     vector_store = MilvusKnowledgeStore.from_settings(active_settings)
-    reranker = BgeReranker(
-        active_settings.reranker_model,
-        batch_size=active_settings.reranker_batch_size,
-        query_max_length=active_settings.reranker_query_max_length,
-        passage_max_length=active_settings.reranker_passage_max_length,
-    )
+    reranker = build_reranker(active_settings)
     query_planner = QueryUnderstandingService(
         active_fast_model,  # type: ignore[arg-type]
         method=active_settings.structured_output_method,

@@ -1,4 +1,4 @@
-"""Run one semantic knowledge query against local BGE-M3, Milvus, and MySQL."""
+"""Run one knowledge query through the configured retrieval backend, Milvus, and MySQL."""
 
 import argparse
 import asyncio
@@ -6,9 +6,8 @@ import json
 
 from app.config import get_settings
 from app.database.session import create_async_engine_from_settings, create_session_factory
-from app.knowledge.embedding import BgeM3Embedder
+from app.knowledge.model_backends import build_embedder, build_reranker
 from app.knowledge.query_understanding import QueryUnderstandingService
-from app.knowledge.reranking import BgeReranker
 from app.knowledge.search import HybridKnowledgeSearch, RetrievalStrategy
 from app.knowledge.vector_store import MilvusKnowledgeStore
 from app.llm import create_chat_model
@@ -20,18 +19,9 @@ async def run(query: str, strategy: RetrievalStrategy) -> dict[str, object]:
     factory = create_session_factory(engine)
     search = HybridKnowledgeSearch(
         factory,
-        BgeM3Embedder(
-            settings.embedding_model,
-            batch_size=settings.embedding_batch_size,
-            max_length=settings.embedding_max_length,
-        ),
+        build_embedder(settings),
         MilvusKnowledgeStore.from_settings(settings),
-        BgeReranker(
-            settings.reranker_model,
-            batch_size=settings.reranker_batch_size,
-            query_max_length=settings.reranker_query_max_length,
-            passage_max_length=settings.reranker_passage_max_length,
-        ),
+        build_reranker(settings),
         QueryUnderstandingService(
             create_chat_model(settings), method=settings.structured_output_method
         ),

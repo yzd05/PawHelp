@@ -5,6 +5,7 @@ import json
 import logging
 import math
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from app.prompts import QUERY_UNDERSTANDING_SYSTEM_TEMPLATE
 
@@ -58,6 +59,14 @@ def scoring_fingerprint(root, settings):
     digest.update(QUERY_UNDERSTANDING_SYSTEM_TEMPLATE.encode())
     digest.update(json.dumps({key: getattr(settings, key, None) for key in SCORING_SETTINGS},
                              sort_keys=True, default=str).encode())
+    backend = getattr(settings, "retrieval_backend", "local")
+    if backend != "local":
+        # The local fingerprint stays byte-identical; a hosted runtime of the same weights is
+        # not assumed to score identically, so it must carry its own calibration.
+        host = urlsplit(str(getattr(settings, "retrieval_api_base_url", ""))).hostname or ""
+        logits = bool(getattr(settings, "retrieval_api_rerank_logits", False))
+        digest.update(f"retrieval_backend={backend};host={host};logits={logits}".encode())
+        digest.update(_text_bytes(_KNOWLEDGE_CODE / "model_backends.py"))
     return digest.hexdigest()
 
 

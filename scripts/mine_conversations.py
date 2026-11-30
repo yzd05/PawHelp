@@ -7,10 +7,9 @@ from pathlib import Path
 from app.config import Settings, get_settings
 from app.database.session import create_async_engine_from_settings, create_session_factory
 from app.knowledge.consistency import KnowledgeConsistencyChecker
-from app.knowledge.embedding import BgeM3Embedder
 from app.knowledge.mining import ConversationKnowledgeExtractor
+from app.knowledge.model_backends import build_embedder, build_reranker
 from app.knowledge.query_understanding import IdentityQueryUnderstanding
-from app.knowledge.reranking import BgeReranker
 from app.knowledge.search import HybridKnowledgeSearch
 from app.knowledge.vector_store import MilvusKnowledgeStore
 from app.llm import create_chat_model
@@ -27,18 +26,9 @@ def build_knowledge_admin_service(
     batch_size: int | None = None,
 ) -> KnowledgeAdminService:
     model = create_chat_model(settings)
-    embedder = BgeM3Embedder(
-        settings.embedding_model,
-        batch_size=settings.embedding_batch_size,
-        max_length=settings.embedding_max_length,
-    )
+    embedder = build_embedder(settings)
     vector_store = MilvusKnowledgeStore.from_settings(settings)
-    reranker = BgeReranker(
-        settings.reranker_model,
-        batch_size=settings.reranker_batch_size,
-        query_max_length=settings.reranker_query_max_length,
-        passage_max_length=settings.reranker_passage_max_length,
-    )
+    reranker = build_reranker(settings)
     consistency_search = HybridKnowledgeSearch(
         session_factory,
         embedder,

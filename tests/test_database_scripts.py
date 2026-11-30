@@ -52,13 +52,13 @@ def test_mine_conversations_builder_wires_consistency_checker(monkeypatch: Any) 
 
     settings = fake_settings()
     monkeypatch.setattr(mine_conversations, "create_chat_model", lambda s: FakeChatModel([]))
-    monkeypatch.setattr(mine_conversations, "BgeM3Embedder", lambda *args, **kwargs: object())
+    monkeypatch.setattr(mine_conversations, "build_embedder", lambda *args, **kwargs: object())
     monkeypatch.setattr(
         mine_conversations,
         "MilvusKnowledgeStore",
         type("FakeStore", (), {"from_settings": staticmethod(lambda *args, **kwargs: object())}),
     )
-    monkeypatch.setattr(mine_conversations, "BgeReranker", lambda *args, **kwargs: object())
+    monkeypatch.setattr(mine_conversations, "build_reranker", lambda *args, **kwargs: object())
 
     service = mine_conversations.build_knowledge_admin_service(
         settings,
