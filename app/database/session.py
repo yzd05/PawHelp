@@ -1,6 +1,7 @@
 """Async SQLAlchemy engine and session-factory construction."""
 
 from contextlib import suppress
+from pathlib import Path
 import ssl
 
 import certifi
@@ -18,7 +19,15 @@ from app.config import Settings
 MYSQL_UTC_INIT_COMMAND = "SET time_zone='+00:00'"
 _ASYNC_DRIVER_PREFIXES = ("mysql://", "mysql+pymysql://", "mysql+mysqldb://")
 _STRIP_SSL_QUERY_KEYS = frozenset(
-    {"ssl", "ssl_mode", "sslmode", "sslMode", "ssl_verify_cert", "ssl_verify_identity"}
+    {
+        "ssl",
+        "ssl_ca",
+        "ssl_mode",
+        "sslmode",
+        "sslMode",
+        "ssl_verify_cert",
+        "ssl_verify_identity",
+    }
 )
 
 
@@ -42,14 +51,16 @@ def prepare_mysql_url_and_connect_args(raw_url: str) -> tuple[str, dict[str, obj
                 key in query and str(query[key]).lower() not in {"0", "false", "disabled", "disable"}
                 for key in _STRIP_SSL_QUERY_KEYS
             )
+            raw_ca = str(query.get("ssl_ca") or "").strip()
             cleaned_query = {
                 k: v for k, v in query.items() if k not in _STRIP_SSL_QUERY_KEYS
             }
             if cleaned_query != query:
                 parsed = parsed.set(query=cleaned_query)
                 normalized = parsed.render_as_string(hide_password=False)
-            if wants_tls and "ssl_ca" not in cleaned_query:
-                connect_args["ssl"] = ssl.create_default_context(cafile=certifi.where())
+            if wants_tls:
+                cafile = raw_ca if raw_ca and Path(raw_ca).is_file() else certifi.where()
+                connect_args["ssl"] = ssl.create_default_context(cafile=cafile)
     return normalized, connect_args
 
 

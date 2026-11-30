@@ -194,16 +194,27 @@ async def test_public_demo_readonly_allows_remote_gets_and_blocks_mutations() ->
 
 
 def test_tidb_cloud_mysql_url_auto_upgrades_driver_and_attaches_tls() -> None:
+    from pathlib import Path
     import ssl
     from app.database.session import prepare_mysql_url_and_connect_args
 
     raw = (
         "mysql://2abc.root:s3cr3t@gateway01.us-east-1.prod.aws.tidbcloud.com:4000"
-        "/test?charset=utf8mb4&sslMode=VERIFY_IDENTITY"
+        "/test?charset=utf8mb4&sslMode=VERIFY_IDENTITY&ssl_ca=/nonexistent/ca.pem"
     )
     normalized, connect_args = prepare_mysql_url_and_connect_args(raw)
     assert normalized.startswith("mysql+asyncmy://2abc.root:s3cr3t@gateway01.")
     assert "sslMode" not in normalized
+    assert "ssl_ca" not in normalized
     assert isinstance(connect_args.get("ssl"), ssl.SSLContext)
     assert connect_args.get("init_command") == "SET time_zone='+00:00'"
+
+    deploy_reqs = Path(__file__).resolve().parents[1] / "requirements-deploy.txt"
+    raw_bytes = deploy_reqs.read_bytes()
+    assert not raw_bytes.startswith(b"\xef\xbb\xbf")
+    forbidden_prefixes = ("torch==", "flagembedding==", "nvidia-", "cuda-", "triton==", "pyarrow==")
+    for line in raw_bytes.decode("utf-8").splitlines():
+        entry = line.strip().lower()
+        assert not entry.startswith(forbidden_prefixes), f"bloat package in requirements-deploy.txt: {line}"
+
 
