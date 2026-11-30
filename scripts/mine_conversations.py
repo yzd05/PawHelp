@@ -32,10 +32,7 @@ def build_knowledge_admin_service(
         batch_size=settings.embedding_batch_size,
         max_length=settings.embedding_max_length,
     )
-    vector_store = MilvusKnowledgeStore(
-        settings.milvus_uri,
-        settings.milvus_hybrid_collection,
-    )
+    vector_store = MilvusKnowledgeStore.from_settings(settings)
     reranker = BgeReranker(
         settings.reranker_model,
         batch_size=settings.reranker_batch_size,

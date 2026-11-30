@@ -1,0 +1,16 @@
+.git
+.github
+.venv
+.runtime
+.scratch
+.env
+.env.*
+!.env.example
+**/__pycache__
+**/*.pyc
+data
+docs
+tests
+node_modules
+reports/runs
+*.bundle

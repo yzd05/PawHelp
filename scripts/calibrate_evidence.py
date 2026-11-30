@@ -34,7 +34,7 @@ async def collect(output, case_ids):
         factory,
         BgeM3Embedder(settings.embedding_model, batch_size=settings.embedding_batch_size,
                       max_length=settings.embedding_max_length),
-        MilvusKnowledgeStore(settings.milvus_uri, settings.milvus_hybrid_collection),
+        MilvusKnowledgeStore.from_settings(settings),
         BgeReranker(settings.reranker_model, batch_size=settings.reranker_batch_size,
                     query_max_length=settings.reranker_query_max_length,
                     passage_max_length=settings.reranker_passage_max_length),

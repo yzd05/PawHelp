@@ -180,10 +180,7 @@ def create_app(
         batch_size=active_settings.embedding_batch_size,
         max_length=active_settings.embedding_max_length,
     )
-    vector_store = MilvusKnowledgeStore(
-        active_settings.milvus_uri,
-        active_settings.milvus_hybrid_collection,
-    )
+    vector_store = MilvusKnowledgeStore.from_settings(active_settings)
     reranker = BgeReranker(
         active_settings.reranker_model,
         batch_size=active_settings.reranker_batch_size,

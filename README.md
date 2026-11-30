@@ -118,6 +118,6 @@ tests/          单元测试、浏览器检查和 MySQL 集成测试
 - 设计：[CONTEXT.md](CONTEXT.md) · [模块说明](docs/project-structure.md) · [ADR 0001 MySQL 与 Milvus 的数据同步](docs/adr/0001-mysql-authority-and-milvus-derived-index.md) · [ADR 0002 对话流程与两次确认](docs/adr/0002-deterministic-graph-and-two-stage-interrupts.md) · [ADR 0003 回答前的证据检查](docs/adr/0003-calibrated-evidence-gate-and-jev-routing.md) · [ADR 0004 多轮对话记忆](docs/adr/0004-immutable-three-layer-session-memory.md)
 - 其他：[评测说明](evals/README.md) · [运行与部署](docs/operations.md) · [业务数据接入](docs/data-integration.md) · [分类模型](docs/topic-classifier.md) · [贡献指南](CONTRIBUTING.md) · [安全说明](SECURITY.md) · [更新日志](CHANGELOG.md) · [MIT License](LICENSE)
 
-## English
+## English Overview
 
 PawHelp is a customer-support agent for a fictional pet-supplies store, built with FastAPI, LangGraph, MySQL 8.4 and Milvus 2.6. It answers policy and product questions with cited sources and declines when the knowledge base has nothing to support an answer. It also looks up orders and shipping, and asks the user to confirm before creating a ticket. A 500-question test set, 90 of them out of scope, is used to compare retrieval strategies. Most documentation is in Chinese.

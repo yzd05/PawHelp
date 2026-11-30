@@ -58,16 +58,34 @@ async def milvus_call(fn: Callable[_P, _T], *args: _P.args, **kwargs: _P.kwargs)
 class MilvusKnowledgeStore:
     """Own the minimal Milvus schema and application-provided string IDs."""
 
-    def __init__(self, uri: str, collection_name: str = "knowledge_hybrid") -> None:
+    def __init__(
+        self, uri: str, collection_name: str = "knowledge_hybrid", *, token: str = ""
+    ) -> None:
         self._uri = uri
+        self._token = token
         self._client: MilvusClient | None = None
         self._collection_name = collection_name
         self._ensured = False
 
+    @classmethod
+    def from_settings(cls, settings: object) -> "MilvusKnowledgeStore":
+        """Build the store from Settings; a token is only needed for managed Milvus (Zilliz Cloud)."""
+
+        secret = getattr(settings, "milvus_token", None)
+        token = secret.get_secret_value() if hasattr(secret, "get_secret_value") else str(secret or "")
+        return cls(
+            getattr(settings, "milvus_uri"),
+            getattr(settings, "milvus_hybrid_collection", "knowledge_hybrid"),
+            token=token,
+        )
+
     @property
     def client(self) -> MilvusClient:
         if self._client is None:
-            self._client = MilvusClient(uri=self._uri)
+            if self._token:
+                self._client = MilvusClient(uri=self._uri, token=self._token)
+            else:
+                self._client = MilvusClient(uri=self._uri)
         return self._client
 
     @property

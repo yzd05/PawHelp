@@ -164,10 +164,7 @@ class WorkflowChatService:
                 batch_size=settings.embedding_batch_size,
                 max_length=settings.embedding_max_length,
             ),
-            MilvusKnowledgeStore(
-                settings.milvus_uri,
-                settings.milvus_hybrid_collection,
-            ),
+            MilvusKnowledgeStore.from_settings(settings),
             BgeReranker(
                 settings.reranker_model,
                 batch_size=settings.reranker_batch_size,

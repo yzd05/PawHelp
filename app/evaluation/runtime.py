@@ -150,10 +150,7 @@ async def run_retrieval_evaluation(
         batch_size=settings.embedding_batch_size,
         max_length=settings.embedding_max_length,
     )
-    active_vector_store = vector_store or MilvusKnowledgeStore(
-        settings.milvus_uri,
-        settings.milvus_hybrid_collection,
-    )
+    active_vector_store = vector_store or MilvusKnowledgeStore.from_settings(settings)
     active_reranker = reranker or BgeReranker(
         settings.reranker_model,
         batch_size=settings.reranker_batch_size,

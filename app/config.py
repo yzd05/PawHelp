@@ -71,6 +71,7 @@ class Settings(BaseSettings):
     embedding_max_length: PositiveInt = 1024
     vectorize_batch_size: PositiveInt = 16
     milvus_uri: str = "http://127.0.0.1:19530"
+    milvus_token: SecretStr = SecretStr("")
     milvus_hybrid_collection: str = "knowledge_hybrid"
     knowledge_rerank_threshold: float = Field(default=0.1, ge=0, le=1)
     dense_recall_limit: PositiveInt = 50

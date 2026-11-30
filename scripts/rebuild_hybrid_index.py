@@ -19,10 +19,7 @@ async def run() -> int:
         batch_size=settings.embedding_batch_size,
         max_length=settings.embedding_max_length,
     )
-    vector_store = MilvusKnowledgeStore(
-        settings.milvus_uri,
-        settings.milvus_hybrid_collection,
-    )
+    vector_store = MilvusKnowledgeStore.from_settings(settings)
     try:
         async with factory() as session:
             return await rebuild_collection(
