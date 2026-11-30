@@ -7,12 +7,11 @@ import os
 
 from alembic import context
 from sqlalchemy import pool
-from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from app.database.base import Base
 import app.database.models  # noqa: F401
-from app.database.session import MYSQL_UTC_INIT_COMMAND
+from app.database.session import prepare_mysql_url_and_connect_args
 
 
 config = context.config
@@ -70,14 +69,9 @@ def do_run_migrations(connection: object) -> None:
 
 
 async def run_async_migrations() -> None:
-    url = _resolve_database_url(offline=False)
+    raw_url = _resolve_database_url(offline=False)
+    url, connect_args = prepare_mysql_url_and_connect_args(raw_url)
     config.set_main_option("sqlalchemy.url", url.replace("%", "%%"))
-    connect_args: dict[str, object] = {}
-    try:
-        if make_url(url).get_backend_name() == "mysql":
-            connect_args["init_command"] = MYSQL_UTC_INIT_COMMAND
-    except Exception:
-        pass
     connectable = async_engine_from_config(
         config.get_section(config.config_ini_section, {}),
         prefix="sqlalchemy.",

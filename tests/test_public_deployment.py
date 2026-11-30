@@ -191,3 +191,19 @@ async def test_public_demo_readonly_allows_remote_gets_and_blocks_mutations() ->
         )
         assert authed_resp.status_code == 200
         mutated.assert_awaited_once()
+
+
+def test_tidb_cloud_mysql_url_auto_upgrades_driver_and_attaches_tls() -> None:
+    import ssl
+    from app.database.session import prepare_mysql_url_and_connect_args
+
+    raw = (
+        "mysql://2abc.root:s3cr3t@gateway01.us-east-1.prod.aws.tidbcloud.com:4000"
+        "/test?charset=utf8mb4&sslMode=VERIFY_IDENTITY"
+    )
+    normalized, connect_args = prepare_mysql_url_and_connect_args(raw)
+    assert normalized.startswith("mysql+asyncmy://2abc.root:s3cr3t@gateway01.")
+    assert "sslMode" not in normalized
+    assert isinstance(connect_args.get("ssl"), ssl.SSLContext)
+    assert connect_args.get("init_command") == "SET time_zone='+00:00'"
+

@@ -1,0 +1,51 @@
+# Render Free Tier Blueprint ($0/mo, no credit card required for native Python Web Service).
+services:
+  - type: web
+    name: pawhelp
+    runtime: python
+    plan: free
+    region: virginia
+    buildCommand: pip install --no-cache-dir -r requirements-deploy.txt
+    startCommand: python -m scripts.container_entry
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.8"
+      - key: CHAT_BASE_URL
+        value: https://generativelanguage.googleapis.com/v1beta/openai
+      - key: OPENAI_MODEL
+        value: gemini-2.5-flash
+      - key: RETRIEVAL_BACKEND
+        value: api
+      - key: RETRIEVAL_API_BASE_URL
+        value: https://api.siliconflow.cn/v1
+      - key: EVIDENCE_JUDGE
+        value: jev
+      - key: SHOP_NAME
+        value: PawHelp 宠物智能生活馆
+      - key: PUBLIC_DEMO_READONLY
+        value: "true"
+      - key: CHAT_TRUST_PROXY_HEADERS
+        value: "true"
+      - key: CHAT_RATE_LIMIT_PER_MINUTE
+        value: "5"
+      - key: CHAT_RATE_LIMIT_PER_DAY
+        value: "25"
+      - key: CHAT_GLOBAL_DAILY_LIMIT
+        value: "200"
+      - key: DB_POOL_SIZE
+        value: "4"
+      - key: DB_MAX_OVERFLOW
+        value: "4"
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: RETRIEVAL_API_KEY
+        sync: false
+      - key: TYPESAFE_API_KEY
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: MILVUS_URI
+        sync: false
+      - key: MILVUS_TOKEN
+        sync: false

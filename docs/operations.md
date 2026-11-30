@@ -100,7 +100,7 @@ node scripts/check_frontend.cjs
 
 - **大模型**：`CHAT_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai`、`OPENAI_MODEL=gemini-2.5-flash`、`OPENAI_API_KEY=<Google AI Studio Key>`。检测到 Gemini 接口时，结构化输出会自动改用 `function_calling`。国内网络在本机调试时需配置 `HTTPS_PROXY`。
 - **无 GPU 环境的检索模型托管（推荐）**：设置 `RETRIEVAL_BACKEND=api`、`RETRIEVAL_API_BASE_URL=https://api.siliconflow.cn/v1`（海外机房可用 `https://api.siliconflow.com/v1`，需与密钥所属站点一致）及 `RETRIEVAL_API_KEY`。启用后自动加载独立校准文件 `config/evidence-calibration.api.json`（阈值 `0.221`），`Dockerfile` 默认按该轻量模式构建，无需安装 PyTorch 与 3.3 GB 本地权重。
-- **云端数据库**：TiDB Cloud Serverless 等托管 MySQL 在 `DATABASE_URL` 末尾追加 `&ssl_ca=/etc/ssl/certs/ca-certificates.crt`；Zilliz Cloud 托管 Milvus 同时设置 `MILVUS_URI` 与 `MILVUS_TOKEN`。
+- **云端数据库**：支持直接粘贴 TiDB Cloud Serverless 连接串（代码会自动将 `mysql://` 升级为 `mysql+asyncmy://`，并为 `.tidbcloud.com` 自动开启 `certifi` TLS 证书校验）；Zilliz Cloud 托管 Milvus 同时设置 `MILVUS_URI` 与 `MILVUS_TOKEN`。
 - **证据核验**：`EVIDENCE_JUDGE=jev` 与 `TYPESAFE_API_KEY`。Jev 超时、报错或校准不匹配时自动交回大模型判断。访客的问题会发送给 TypeSafe。
 - **防刷**：`CHAT_RATE_LIMIT_PER_MINUTE=5`、`CHAT_RATE_LIMIT_PER_DAY=25`、`CHAT_GLOBAL_DAILY_LIMIT=200`。计数保存在进程内存中，服务重启后清零，只是第一道防线；真正的费用上限要在 Google Cloud 控制台为 Generative Language API 设置每日请求配额。服务部署在反向代理之后时设置 `CHAT_TRUST_PROXY_HEADERS=true`，否则所有访客会被当成同一个 IP；开启后只采信代理追加在 `X-Forwarded-For` 最右侧的地址。
-- **后台只读与 HF Spaces 导出**：`PUBLIC_DEMO_READONLY=true` 让访客免密只读浏览全部后台页面，写操作返回 403（携带 `ADMIN_TOKEN` 不受限）。运行 `uv run python -m scripts.export_hf_space --output .scratch/hf-space` 可生成带 Spaces 配置头且不含二进制大图的发布目录，直接推送至 Hugging Face Space 仓库即可构建上线。
+- **免费免绑卡托管（Render Blueprint）**：仓库内置 `render.yaml` 与去除本地大模型依赖的 `requirements-deploy.txt`（全栈运行内存实测约 371 MiB，低于 Render 免费版 512 MB 上限）。在 Render 控制台选择 **Blueprint** 关联 GitHub 仓库，按提示填入密钥即可零成本启动完整版（闲置 15 分钟自动休眠，首次访问唤醒约需 40～60 秒）。若使用付费容器平台，可直接构建根目录 `Dockerfile`。
