@@ -82,11 +82,12 @@ def test_gemini_upgrades_legacy_json_mode_while_preserving_other_providers(
 
 
 def test_gemini_request_payload_strips_unsupported_schema_keys_and_disables_flash_thinking() -> None:
-    from langchain_core.messages import HumanMessage
+    from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
     from app.extraction import AfterSalesExtraction
-    from app.llm import create_fast_chat_model
+    from app.llm import _ALLOWED_GEMINI_SCHEMA_KEYS, create_fast_chat_model
+    from app.tools.schemas import LogisticsArgs, OrderArgs, TicketArgs
     from app.workflow.titles import TitleResult
-    from app.workflow.understanding import IntentDecision
+    from app.workflow.understanding import ExpandedQueries, IntentDecision, ResolvedQuestion
 
     gemini_settings = Settings(
         chat_base_url="https://generativelanguage.googleapis.com/v1beta/openai",
@@ -97,22 +98,49 @@ def test_gemini_request_payload_strips_unsupported_schema_keys_and_disables_flas
     )
     model = create_fast_chat_model(gemini_settings)
 
-    for schema_cls in (IntentDecision, AfterSalesExtraction, TitleResult):
+    def assert_strict_gemini_subset(node: object) -> None:
+        if isinstance(node, list):
+            for item in node:
+                assert_strict_gemini_subset(item)
+            return
+        if not isinstance(node, dict):
+            return
+        assert set(node.keys()).issubset(_ALLOWED_GEMINI_SCHEMA_KEYS), f"disallowed keys: {node.keys()}"
+        for key, val in node.items():
+            if key == "properties" and isinstance(val, dict):
+                for sub in val.values():
+                    assert_strict_gemini_subset(sub)
+            elif key == "items":
+                assert_strict_gemini_subset(val)
+
+    for schema_cls in (
+        IntentDecision,
+        ResolvedQuestion,
+        ExpandedQueries,
+        AfterSalesExtraction,
+        TitleResult,
+        OrderArgs,
+        LogisticsArgs,
+        TicketArgs,
+    ):
         runnable = model.with_structured_output(schema_cls, method="json_mode")
         bound = runnable.first
         payload = bound.bound._get_request_payload([HumanMessage(content="test")], **bound.kwargs)
         assert "parallel_tool_calls" not in payload
         assert payload["reasoning_effort"] == "none"
+        assert payload["tool_choice"] == "required"
         fn = payload["tools"][0]["function"]
         assert fn["description"]
-        params = fn["parameters"]
-        assert "additionalProperties" not in params
-        assert "$defs" not in params
-        for prop_schema in params["properties"].values():
-            assert "additionalProperties" not in prop_schema
-            assert "$ref" not in prop_schema
-            assert "anyOf" not in prop_schema
-            assert "default" not in prop_schema
+        assert_strict_gemini_subset(fn["parameters"])
+
+    history_payload = model._get_request_payload(
+        [
+            HumanMessage(content="查订单1001"),
+            AIMessage(content="", tool_calls=[{"id": "c1", "name": "query_order", "args": {"order_id": "1001"}}]),
+            ToolMessage(content='{"order_id":"1001"}', tool_call_id="c1"),
+        ]
+    )
+    assert history_payload["messages"][2]["name"] == "query_order"
 
     title_runnable = model.with_structured_output(TitleResult, method="json_mode")
     title_bound = title_runnable.first

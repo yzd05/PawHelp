@@ -1,11 +1,14 @@
 """LangChain model construction with Google AI Studio OpenAI-endpoint compatibility."""
 
+import logging
 from typing import Any
 from urllib.parse import urlsplit
 
 from langchain_openai import ChatOpenAI
 
 from app.config import Settings
+
+_uvicorn_logger = logging.getLogger("uvicorn.error")
 
 
 def normalize_openai_base_url(raw_url: str) -> str:
@@ -33,17 +36,16 @@ def _supports_gemini_disable_thinking(model_name: str) -> bool:
     return lowered.startswith("gemini-2.5-flash")
 
 
-_UNSUPPORTED_GEMINI_SCHEMA_KEYS = frozenset(
+_ALLOWED_GEMINI_SCHEMA_KEYS = frozenset(
     {
-        "additionalProperties",
-        "$defs",
-        "definitions",
-        "$schema",
-        "default",
-        "title",
-        "minLength",
-        "maxLength",
-        "pattern",
+        "type",
+        "format",
+        "description",
+        "nullable",
+        "enum",
+        "items",
+        "properties",
+        "required",
     }
 )
 
@@ -90,7 +92,7 @@ def _sanitize_gemini_schema(schema: dict[str, Any]) -> dict[str, Any]:
         nullable_props: set[str] = set()
         cleaned: dict[str, Any] = {}
         for key, value in node.items():
-            if key in _UNSUPPORTED_GEMINI_SCHEMA_KEYS:
+            if key not in _ALLOWED_GEMINI_SCHEMA_KEYS:
                 continue
             if key == "properties" and isinstance(value, dict):
                 props: dict[str, Any] = {}
@@ -169,7 +171,56 @@ class _CompatibleChatOpenAI(ChatOpenAI):
                     fn["parameters"] = _sanitize_gemini_schema(fn["parameters"])
                 cleaned_tools.append({**tool, "function": fn})
             payload["tools"] = cleaned_tools
+            if (
+                len(cleaned_tools) == 1
+                and isinstance(payload.get("tool_choice"), dict)
+                and payload["tool_choice"].get("type") == "function"
+            ):
+                payload["tool_choice"] = "required"
+
+        if isinstance(payload.get("messages"), list):
+            call_names: dict[str, str] = {}
+            for msg in payload["messages"]:
+                if not isinstance(msg, dict):
+                    continue
+                for call in msg.get("tool_calls") or []:
+                    if (
+                        isinstance(call, dict)
+                        and call.get("id")
+                        and isinstance(call.get("function"), dict)
+                        and call["function"].get("name")
+                    ):
+                        call_names[str(call["id"])] = str(call["function"]["name"])
+                if msg.get("role") == "tool" and not msg.get("name"):
+                    inferred = call_names.get(str(msg.get("tool_call_id") or ""))
+                    if inferred:
+                        msg["name"] = inferred
         return payload
+
+    async def _agenerate(self, *args: Any, **kwargs: Any) -> Any:
+        try:
+            return await super()._agenerate(*args, **kwargs)
+        except Exception as exc:
+            _uvicorn_logger.warning(
+                "LLM call failed (%s, model=%s): %s",
+                type(exc).__name__,
+                self.model_name,
+                str(exc)[:300],
+            )
+            raise
+
+    async def _astream(self, *args: Any, **kwargs: Any) -> Any:
+        try:
+            async for chunk in super()._astream(*args, **kwargs):
+                yield chunk
+        except Exception as exc:
+            _uvicorn_logger.warning(
+                "LLM stream failed (%s, model=%s): %s",
+                type(exc).__name__,
+                self.model_name,
+                str(exc)[:300],
+            )
+            raise
 
 
 def create_chat_model(
