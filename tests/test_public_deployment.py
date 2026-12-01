@@ -220,6 +220,68 @@ async def test_retired_gemini_25_flash_auto_upgrades_to_recommended_model() -> N
     assert client_model.model_name == "gemini-3.8-flash"
 
 
+@pytest.mark.asyncio
+async def test_gemini_503_high_demand_fails_over_to_flash_lite_without_mutating_primary() -> None:
+    import json
+    import httpx
+    from langchain_core.messages import HumanMessage
+    from app.llm import _CompatibleChatOpenAI, _UNAVAILABLE_GEMINI_MODELS
+
+    _UNAVAILABLE_GEMINI_MODELS.clear()
+    seen_models: list[str] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content.decode("utf-8"))
+        seen_models.append(body["model"])
+        if body["model"] == "gemini-3.8-flash":
+            return httpx.Response(
+                503,
+                json={
+                    "error": {
+                        "code": 503,
+                        "message": "This model is currently experiencing high demand. Please try again later.",
+                        "status": "UNAVAILABLE",
+                    }
+                },
+            )
+        if body["model"] == "gemini-3.5-flash-lite":
+            return httpx.Response(
+                404,
+                json={"error": {"code": 404, "message": "Model not found"}},
+            )
+        return httpx.Response(
+            200,
+            json={
+                "id": "chatcmpl-2",
+                "object": "chat.completion",
+                "created": 1,
+                "model": body["model"],
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": {"role": "assistant", "content": "备选模型正常响应"},
+                        "finish_reason": "stop",
+                    }
+                ],
+            },
+        )
+
+    client_model = _CompatibleChatOpenAI(
+        model="gemini-3.8-flash",
+        api_key="test-key",
+        base_url="https://generativelanguage.googleapis.com/v1beta/openai",
+        streaming=False,
+        max_retries=0,
+        http_async_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+    )
+    reply = await client_model.ainvoke([HumanMessage(content="7天无理由运费谁出")])
+    assert reply.content == "备选模型正常响应"
+    assert seen_models == ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]
+    assert client_model.model_name == "gemini-3.8-flash"
+    assert "gemini-3.5-flash-lite" in _UNAVAILABLE_GEMINI_MODELS
+    _UNAVAILABLE_GEMINI_MODELS.clear()
+
+
 
 def _limited_app(limiter: ChatRateLimiter) -> FastAPI:
     app = FastAPI()

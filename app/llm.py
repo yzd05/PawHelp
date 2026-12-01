@@ -12,6 +12,13 @@ from app.config import Settings
 _uvicorn_logger = logging.getLogger("uvicorn.error")
 _RETIRED_GEMINI_MODEL_RE = re.compile(r"use models/(gemini-[a-z0-9.\-]+)", re.IGNORECASE)
 _THOUGHT_SIGNATURE_BYPASS = {"google": {"thought_signature": "skip_thought_signature_validator"}}
+_GEMINI_FALLBACK_CHAIN = (
+    "gemini-3.5-flash-lite",
+    "gemini-3.1-flash-lite",
+    "gemini-3.6-flash",
+    "gemini-3-flash-preview",
+)
+_UNAVAILABLE_GEMINI_MODELS: set[str] = set()
 
 
 def normalize_openai_base_url(raw_url: str) -> str:
@@ -54,6 +61,32 @@ def _extract_replacement_gemini_model(exc: BaseException, current_model: str) ->
     if replacement.lower() == current_model.strip().lower().rsplit("/", 1)[-1]:
         return None
     return replacement
+
+
+def _is_gemini_404(exc: BaseException) -> bool:
+    text = str(exc).lower()
+    return "error code: 404" in text or "not found" in text or "no longer available" in text
+
+
+def _is_gemini_capacity_spike(exc: BaseException) -> bool:
+    text = str(exc).lower()
+    return (
+        "error code: 503" in text
+        or "unavailable" in text
+        or "high demand" in text
+        or "overloaded" in text
+        or "resource_exhausted" in text
+    )
+
+
+def _iter_gemini_fallbacks(primary_model: str) -> list[str]:
+    normalized_primary = primary_model.strip().lower().rsplit("/", 1)[-1]
+    return [
+        candidate
+        for candidate in _GEMINI_FALLBACK_CHAIN
+        if candidate.lower() != normalized_primary
+        and candidate.lower() not in _UNAVAILABLE_GEMINI_MODELS
+    ]
 
 
 _ALLOWED_GEMINI_SCHEMA_KEYS = frozenset(
@@ -165,7 +198,7 @@ class _CompatibleChatOpenAI(ChatOpenAI):
     ) -> dict[str, Any]:
         payload = super()._get_request_payload(input_, stop=stop, **kwargs)
         base_url = str(self.openai_api_base or "")
-        model_name = str(self.model_name or "")
+        model_name = str(payload.get("model") or self.model_name or "")
         if not _is_gemini_endpoint(base_url, model_name):
             return payload
 
@@ -222,52 +255,97 @@ class _CompatibleChatOpenAI(ChatOpenAI):
         return payload
 
     async def _agenerate(self, *args: Any, **kwargs: Any) -> Any:
+        base_url = str(self.openai_api_base or "")
+        active_model = str(kwargs.get("model") or self.model_name or "")
         try:
             return await super()._agenerate(*args, **kwargs)
         except Exception as exc:
-            replacement = _extract_replacement_gemini_model(exc, str(self.model_name or ""))
+            replacement = _extract_replacement_gemini_model(exc, active_model)
             if replacement:
+                _UNAVAILABLE_GEMINI_MODELS.add(active_model.strip().lower().rsplit("/", 1)[-1])
                 _uvicorn_logger.warning(
                     "Upgrading retired Gemini model %s -> %s and retrying",
-                    self.model_name,
+                    active_model,
                     replacement,
                 )
                 self.model_name = replacement
-                return await super()._agenerate(*args, **kwargs)
+                return await super()._agenerate(*args, **{**kwargs, "model": replacement})
+            if _is_gemini_endpoint(base_url, active_model) and _is_gemini_capacity_spike(exc):
+                last_exc: Exception = exc
+                for candidate in _iter_gemini_fallbacks(active_model):
+                    _uvicorn_logger.warning(
+                        "Gemini model %s hit 503 high demand; failing over to %s",
+                        active_model,
+                        candidate,
+                    )
+                    try:
+                        return await super()._agenerate(*args, **{**kwargs, "model": candidate})
+                    except Exception as sub_exc:
+                        last_exc = sub_exc
+                        if _is_gemini_404(sub_exc):
+                            _UNAVAILABLE_GEMINI_MODELS.add(candidate.lower())
+                            continue
+                        if _is_gemini_capacity_spike(sub_exc):
+                            continue
+                        break
+                exc = last_exc
             _uvicorn_logger.warning(
                 "LLM call failed (%s, model=%s): %s",
                 type(exc).__name__,
-                self.model_name,
+                active_model,
                 str(exc)[:300],
             )
             raise
 
     async def _astream(self, *args: Any, **kwargs: Any) -> Any:
+        base_url = str(self.openai_api_base or "")
+        active_model = str(kwargs.get("model") or self.model_name or "")
+        candidates: list[str | None] = [None]
         upgraded = False
-        while True:
+        idx = 0
+        while idx < len(candidates):
+            override = candidates[idx]
+            idx += 1
+            call_kwargs = kwargs if override is None else {**kwargs, "model": override}
+            current = override or active_model
+            emitted = False
             try:
-                async for chunk in super()._astream(*args, **kwargs):
+                async for chunk in super()._astream(*args, **call_kwargs):
+                    emitted = True
                     yield chunk
                 return
             except Exception as exc:
-                replacement = (
-                    None
-                    if upgraded
-                    else _extract_replacement_gemini_model(exc, str(self.model_name or ""))
-                )
-                if replacement:
-                    upgraded = True
-                    _uvicorn_logger.warning(
-                        "Upgrading retired Gemini model %s -> %s and retrying stream",
-                        self.model_name,
-                        replacement,
-                    )
-                    self.model_name = replacement
-                    continue
+                if not emitted and not upgraded:
+                    replacement = _extract_replacement_gemini_model(exc, current)
+                    if replacement:
+                        upgraded = True
+                        _UNAVAILABLE_GEMINI_MODELS.add(current.strip().lower().rsplit("/", 1)[-1])
+                        _uvicorn_logger.warning(
+                            "Upgrading retired Gemini model %s -> %s and retrying stream",
+                            current,
+                            replacement,
+                        )
+                        self.model_name = replacement
+                        candidates.insert(idx, replacement)
+                        continue
+                if not emitted and _is_gemini_endpoint(base_url, current):
+                    if _is_gemini_404(exc) and override is not None:
+                        _UNAVAILABLE_GEMINI_MODELS.add(override.lower())
+                        continue
+                    if _is_gemini_capacity_spike(exc):
+                        if len(candidates) == 1:
+                            candidates.extend(_iter_gemini_fallbacks(active_model))
+                        if idx < len(candidates):
+                            _uvicorn_logger.warning(
+                                "Gemini stream %s hit 503 high demand; failing over to %s",
+                                current,
+                                candidates[idx],
+                            )
+                            continue
                 _uvicorn_logger.warning(
                     "LLM stream failed (%s, model=%s): %s",
                     type(exc).__name__,
-                    self.model_name,
+                    current,
                     str(exc)[:300],
                 )
                 raise
