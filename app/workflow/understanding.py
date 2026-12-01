@@ -149,9 +149,9 @@ confidence 是 0 到 1 的自报把握，不是已校准概率。拿不准可以
 “我的退款处理进度到哪了” → {"intent":"退款退货","confidence":0.95,"task_kind":"progress_query","clarification_question":""}
 “那个怎么弄”且缺少可消解上下文 → {"intent":"其他","confidence":0.30,"task_kind":"unspecified","clarification_question":"您想咨询哪个商品或办理什么事项？"}"""
 
-EXPAND_PROMPT = """仅为检索退款退货/售后政策条款生成多角度查询，输出 JSON，字段只能是 queries 数组。
-给 2–4 条不重复、短而可检索的中文问句，保留订单号和已经明确的商品/问题，不得编造新政策或事实。
-侧重点可包括适用条件、办理方式、限制与时效。不要回答用户问题，也不要给出理由。"""
+EXPAND_PROMPT = """仅为检索店铺退款退货/订单取消/售后政策条款生成多角度查询，输出 JSON，字段只能是 queries 数组。
+给 2–4 条不重复、短而可检索的通用政策中文问句（不要在检索词里写具体订单号），结合已核实的商品类别与订单状态覆盖对应规则：
+待付款/待发货需检索“订单可以修改或取消吗”“如何申请退款”；已发货未签收需检索“订单已发货可以取消吗 拒收退货流程”“拒收后的退款”“如何申请退款”；已签收需检索“无理由退货适用范围与7天期限”“如何申请退款”或保修换货规则。不得编造事实，不要直接回答用户。"""
 
 
 def _history_messages(messages: list[BaseMessage]) -> list[BaseMessage]:
@@ -355,9 +355,12 @@ def plan_route(decision: IntentDecision, resolution: ResolvedQuestion, *, collec
     return RoutePlan(routes[intent])
 
 
-async def expand_queries(model: object, method: str, question: str) -> list[str]:
+async def expand_queries(
+    model: object, method: str, question: str, *, order_hint: str = ""
+) -> list[str]:
+    system = f"{EXPAND_PROMPT}\n当前订单核实信息：{order_hint}" if order_hint else EXPAND_PROMPT
     raw = await model.with_structured_output(ExpandedQueries, method=method).ainvoke(  # type: ignore[attr-defined]
-        [SystemMessage(content=EXPAND_PROMPT), HumanMessage(content=question)]
+        [SystemMessage(content=system), HumanMessage(content=question)]
     )
     expanded = ExpandedQueries.model_validate(raw).queries
     return list(dict.fromkeys([question, *expanded]))[:4]

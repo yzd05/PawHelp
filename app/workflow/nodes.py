@@ -5,6 +5,7 @@ The tool-agent nodes live in ``tool_agent``; ``graph`` only wires these together
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 import json
 import logging
 import re
@@ -56,6 +57,77 @@ _LOOKUP_INTENTS = {"订单", "物流"}
 _NEEDS_FIRST_TURN_RESOLVE = re.compile(
     r"它|这个|那个|这笔|那笔|这单|那单|这件|那件|刚才|之前|上次|前面|上面|同款|前者|后者|处理.*(?:订单|单号)"
 )
+_ACTION_POLICY_TAIL_RE = re.compile(
+    r"(?:帮我|给我|我要|我想|麻烦|请|申请)?\s*(?:退货|退款|退钱|退掉|退单|换货|取消(?:订单)?|撤单)\s*[。！!]*$"
+)
+_QUESTION_MARKER_RE = re.compile(r"[?？]|(?:吗|呢|么)\s*[。！!]*$|怎么|如何|多少|多久|谁|哪|能否|可否|可以.*吗|还能")
+
+
+def _order_policy_context(raw_observation: str) -> tuple[str, str]:
+    """Extract (summary_tag, expansion_hint) from a server-verified query_order JSON payload."""
+
+    if not raw_observation:
+        return "", ""
+    try:
+        obs = json.loads(raw_observation)
+    except (TypeError, ValueError):
+        return "", ""
+    if not isinstance(obs, dict) or obs.get("error") or obs.get("code"):
+        return "", ""
+    product = str(obs.get("product") or obs.get("item") or "").strip()
+    status = str(obs.get("status") or "").strip()
+    status_label = str(obs.get("status_label") or "").strip()
+    delivered_at = obs.get("delivered_at")
+    if status == "pending_payment":
+        state_desc = "待付款未发货"
+        hint = "订单处于待付款未发货状态，需同时覆盖：订单未发货前可在我的订单自助取消、如何申请退款说明。"
+    elif status == "processing":
+        state_desc = "已付款待发货"
+        hint = "订单处于已付款待发货状态，需同时覆盖：订单未发货前自助取消、如何申请退款与退款原路退回规则。"
+    elif status == "shipped":
+        state_desc = "已发货运输中尚未签收"
+        hint = "订单已发货在途尚未签收，需同时覆盖：已发货订单无法修改或直接取消、拒收包裹后的退款规则、如何申请退款及7天无理由退货规则。"
+    elif status == "delivered":
+        days_note = ""
+        if isinstance(delivered_at, str) and delivered_at:
+            try:
+                dt = datetime.fromisoformat(delivered_at.replace("Z", "+00:00"))
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=UTC)
+                days = max(0, int((datetime.now(UTC) - dt).total_seconds() // 86400))
+                days_note = f"满{days}天"
+            except ValueError:
+                pass
+        state_desc = f"已签收{days_note}"
+        hint = f"订单{state_desc}，需覆盖：自签收之日起7天无理由退货期限与条件、如何申请退款、换货与保修政策。"
+    else:
+        state_desc = status_label
+        hint = ""
+    parts = [p for p in (f"商品{product}" if product else "", f"状态为{state_desc}" if state_desc else "") if p]
+    return ("·".join(parts), hint)
+
+
+def _order_policy_question(question: str, summary_tag: str) -> str:
+    """Ground an order-bound policy question with verified order facts and strip opaque DB IDs."""
+
+    if not summary_tag:
+        return question
+    cleaned = re.sub(r"^针对用户本次明确选择的订单\s*\d{4,20}\s*[:：]\s*", "", question).strip()
+    cleaned = re.sub(r"[（(]\s*(?:订单(?:号)?|单号)\s*#?\s*\d{4,20}\s*[)）]", "", cleaned).strip()
+    cleaned = re.sub(
+        r"(?:订单(?:号)?|单号)\s*[:：#]?\s*\d{4,20}\s*的?|\d{4,20}\s*号?\s*订单\s*的?",
+        "",
+        cleaned,
+    ).strip()
+    cleaned = re.sub(
+        r"[,，]\s*(?=(?:帮我|给我|我要|我想|麻烦|请|申请|想))",
+        " ",
+        cleaned,
+    )
+    cleaned = re.sub(r"\s+", " ", cleaned).strip() or question
+    if not _QUESTION_MARKER_RE.search(cleaned) and _ACTION_POLICY_TAIL_RE.search(cleaned):
+        cleaned = cleaned.rstrip("。！! ") + "的适用规则与办理方式是什么？"
+    return f"（已核实{summary_tag}）{cleaned}"
 
 
 class TurnNodes:
@@ -373,10 +445,12 @@ class TurnNodes:
             "strategy": RetrievalStrategy.HYBRID_RERANK,
             "limit": service._settings.rerank_top_k,
         }
-        queries = [state["question"]]
+        summary_tag, order_hint = _order_policy_context(str(state.get("order_observation") or ""))
+        eval_question = _order_policy_question(state["question"], summary_tag)
+        queries = [eval_question]
         if state["intent"] in _POLICY_INTENTS:
-            queries = await self._policy_queries(state)
-        retrieval = await service._evidence_pipeline.retrieve(state["question"], extra_queries=queries, **kwargs)
+            queries = await self._policy_queries(state, eval_question=eval_question, order_hint=order_hint)
+        retrieval = await service._evidence_pipeline.retrieve(eval_question, extra_queries=queries, **kwargs)
         matches = retrieval.result.matches
         evidence = service._evidence_pipeline.evidence(matches)
         sources = [{key: item[key] for key in ("number", "chunk_id", "category", "section_path")} for item in evidence]
@@ -398,17 +472,24 @@ class TurnNodes:
             "evidence_confidence": retrieval.confidence,
         }
 
-    async def _policy_queries(self, state: dict[str, Any]) -> list[str]:
+    async def _policy_queries(
+        self,
+        state: dict[str, Any],
+        *,
+        eval_question: str | None = None,
+        order_hint: str = "",
+    ) -> list[str]:
         """Expand policy questions from several angles, anchored to the bound order."""
 
-        query = state["question"]
-        if state.get("order_id") and not explicit_order_id(query):
+        query = eval_question or state["question"]
+        if not eval_question and state.get("order_id") and not explicit_order_id(query):
             query += f"（订单 {state['order_id']}）"
         try:
             return await expand_queries(
                 self.service._fast_model,
                 self.service._settings.structured_output_method,
                 query,
+                order_hint=order_hint,
             )
         except Exception:
             logger.exception("workflow query expansion failed conversation=%s", self.turn.conversation_id)

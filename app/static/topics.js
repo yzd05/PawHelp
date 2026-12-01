@@ -1020,7 +1020,7 @@
           checked
             ? failed
               ? "部分类目待优化"
-              : "设线类目全部达标"
+              : "核心与常规类目全部达标"
             : "未配置达标线",
           checked ? (failed ? "warning" : "good") : "neutral",
         ),

@@ -428,7 +428,6 @@ def chat_router(
             raise HTTPException(
                 status_code=409, detail={"code": "ticket_confirmation_not_pending"}
             )
-        rate_limiter.check_and_consume(http_request)
 
         async def event_bytes() -> AsyncGenerator[bytes, None]:
             try:

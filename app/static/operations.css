@@ -14,6 +14,7 @@ textarea { width: 100%; min-height: 140px; resize: vertical; }
   background: var(--surface); box-shadow: var(--shadow-sm); font-weight: 700; text-decoration: none;
   transition: transform var(--ease), box-shadow var(--ease), background var(--ease);
 }
+.external-link[hidden] { display: none; }
 .external-link:hover { background: var(--sky-soft); box-shadow: none; transform: translate(2px, 2px); }
 .chart { max-width: 100%; height: auto; background: var(--bg); }
 .chart text { font: 12px var(--font-sans); }

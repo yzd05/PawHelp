@@ -453,4 +453,53 @@ def test_tracked_topic_classifier_reports_are_valid_and_path_sanitized() -> None
     assert "F:\\" not in threshold_text
 
 
+def test_order_policy_question_grounds_all_order_states_and_preserves_out_of_scope_queries() -> None:
+    from datetime import UTC, datetime, timedelta
+    import json
+    from app.workflow.nodes import _order_policy_context, _order_policy_question
+
+    shipped_obs = json.dumps(
+        {"order_id": "1002", "product": "宠物饮水机", "status": "shipped", "status_label": "已发货"},
+        ensure_ascii=False,
+    )
+    tag_shipped, hint_shipped = _order_policy_context(shipped_obs)
+    assert "商品宠物饮水机" in tag_shipped
+    assert "已发货运输中尚未签收" in tag_shipped
+    assert "拒收" in hint_shipped
+    q_shipped = _order_policy_question("那这个我不想要了，帮我退货（订单 1002）", tag_shipped)
+    assert "1002" not in q_shipped
+    assert "已发货运输中尚未签收" in q_shipped
+    assert "适用规则与办理方式是什么？" in q_shipped
+    assert "，" not in q_shipped
+
+    ten_days_ago = (datetime.now(UTC) - timedelta(days=10, hours=2)).isoformat().replace("+00:00", "Z")
+    expired_obs = json.dumps(
+        {"order_id": "1004", "product": "猫爬架", "status": "delivered", "status_label": "已签收", "delivered_at": ten_days_ago},
+        ensure_ascii=False,
+    )
+    tag_expired, _ = _order_policy_context(expired_obs)
+    assert "已签收满10天" in tag_expired
+    q_expired = _order_policy_question("订单 1004 的猫爬架还能 7 天无理由退货吗？", tag_expired)
+    assert "1004" not in q_expired
+    assert "已签收满10天" in q_expired
+    assert q_expired.endswith("猫爬架还能 7 天无理由退货吗？")
+
+    unpaid_obs = json.dumps(
+        {"order_id": "1003", "product": "猫抓板", "status": "pending_payment", "status_label": "待付款"},
+        ensure_ascii=False,
+    )
+    tag_unpaid, hint_unpaid = _order_policy_context(unpaid_obs)
+    assert "待付款未发货" in tag_unpaid
+    assert "自助取消" in hint_unpaid
+    q_unpaid = _order_policy_question("订单 1003 猫抓板我不买了，帮我取消或者退钱", tag_unpaid)
+    assert "1003" not in q_unpaid
+    assert "待付款未发货" in q_unpaid
+    assert "适用规则与办理方式是什么？" in q_unpaid
+
+    # Out-of-scope questions attached to an order must keep their exact question wording.
+    q_oos = _order_policy_question("订单 1001 的猫爬架支持预约师傅上门拆旧回收吗？", tag_expired)
+    assert q_oos.endswith("猫爬架支持预约师傅上门拆旧回收吗？")
+
+
+
 

@@ -267,7 +267,7 @@
         : "",
       partial ? "部分调用缺少 Token 回传，占比仅基于已知消耗计算。" : "",
       s.total_tokens > 0
-        ? `首要消耗来自「${highest.intent}」（占已知 Token ${percent(highest.token_share)}，单次均值 ${count(highest.average_tokens)} Token），可结合 Langfuse 排查提示词长度与多轮工具调用。`
+        ? `首要消耗来自「${highest.intent}」（占已知 Token ${percent(highest.token_share)}，单次均值 ${count(highest.average_tokens)} Token），${costs.langfuse_enabled ? "可结合 Langfuse 排查提示词长度与多轮工具调用。" : "可结合各意图调用次数与单均 Token 排查多轮工具开销。"}`
         : s.requests
           ? "当前窗口暂无已知 Token 消耗，请核查模型响应是否回传 usage 元数据。"
           : "当前统计窗口暂无会话请求记录。",

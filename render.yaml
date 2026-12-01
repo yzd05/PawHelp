@@ -28,11 +28,11 @@ services:
       - key: CHAT_TRUST_PROXY_HEADERS
         value: "true"
       - key: CHAT_RATE_LIMIT_PER_MINUTE
-        value: "5"
+        value: "12"
       - key: CHAT_RATE_LIMIT_PER_DAY
-        value: "25"
+        value: "60"
       - key: CHAT_GLOBAL_DAILY_LIMIT
-        value: "200"
+        value: "500"
       - key: INPUT_PRICE_PER_MILLION
         value: "0.15"
       - key: OUTPUT_PRICE_PER_MILLION

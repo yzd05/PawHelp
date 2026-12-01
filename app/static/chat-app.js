@@ -337,9 +337,14 @@
       const response = await fetch(`/v1/knowledge/chunks/${encodeURIComponent(source.chunk_id)}`);
       if (!response.ok) throw new Error("source unavailable");
       const chunk = await response.json();
-      sourceMeta.textContent = chunk.section_path
-        ? `${chunk.category} · ${chunk.section_path}`
-        : chunk.category || `参考依据 [${source.number}]`;
+      if (chunk.section_path) {
+        sourceMeta.textContent =
+          chunk.category && !chunk.section_path.startsWith(chunk.category)
+            ? `${chunk.category} · ${chunk.section_path}`
+            : chunk.section_path;
+      } else {
+        sourceMeta.textContent = chunk.category || `参考依据 [${source.number}]`;
+      }
       sourceQuestion.textContent = chunk.questions || "";
       sourceAnswer.textContent = chunk.answer || "";
     } catch (_) {
@@ -1368,7 +1373,7 @@
         return rank(a.status) - rank(b.status);
       });
       sidebarOrderList.replaceChildren();
-      for (const order of prioritized.slice(0, 3)) {
+      for (const order of prioritized.slice(0, 4)) {
         if (!order || !/^\d{4,20}$/.test(String(order.order_id))) continue;
         const button = document.createElement("button");
         button.type = "button";
