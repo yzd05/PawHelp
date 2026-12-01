@@ -141,18 +141,28 @@ flowchart LR
 
 ## 快速启动与部署
 
-环境依赖 **Python 3.12+**、**[uv](https://docs.astral.sh/uv/)** 与 **Docker**。首次以本地模式启动会下载约 `3.3 GB` 的 `BAAI/bge-m3` 与 `BAAI/bge-reranker-v2-m3` 权重（国内网络可配置 `HF_ENDPOINT=https://hf-mirror.com`；若本机曾设置 `UV_INDEX_URL` 等全局镜像变量，执行 `--locked` 前请先清除以免与锁文件源校验冲突）。
+提供 **「Docker 全栈一键部署」** 与 **「本机 `uv` 源码开发启动」** 两种模式，按场景二选一即可：
 
-### 方式一：一键引导启动（推荐本地体验）
+### 方式一：Docker 全栈一键部署（推荐快速体验与云服务器托管 · 宿主机免装 Python / uv）
 
-复制 `.env.example` 为 `.env`（Windows PowerShell 可执行 `Copy-Item .env.example .env`）并填入兼容 OpenAI 协议的模型 `OPENAI_API_KEY`、`CHAT_BASE_URL` 与 `OPENAI_MODEL` 后执行：
+仅需安装 **Docker**。复制 `.env.example` 为 `.env`（Windows PowerShell 可执行 `Copy-Item .env.example .env`），填入兼容 OpenAI 协议的模型 `CHAT_BASE_URL`、`OPENAI_MODEL`、`OPENAI_API_KEY` 以及 BGE 向量重排接口密钥 `RETRIEVAL_API_KEY`（默认构建轻量镜像，免下载 `3.3 GB` 本地模型权重；若需离线内嵌 CPU 检索模型，可在命令前附加 `LOCAL_BGE_MODELS=1 CONTAINER_RETRIEVAL_BACKEND=local`），执行：
+
+```bash
+docker compose --profile full up -d --build --wait
+```
+
+容器内网会自动连通 `mysql:3306` 与 `milvus:19530`，依次完成数据库迁移、首次知识库导入向量化，并在应用容器内守护双 MCP 服务与主站。启动后访问 <http://127.0.0.1:8000/> 进入买家前台；访问 <http://127.0.0.1:8000/rag-eval> 进入后台（Docker 网桥模式下默认开启只读保护，点击左下角「设置访问凭证」输入 `.env` 中的 `ADMIN_TOKEN`，未填时默认为 `pawhelp-local-docker`，即可解锁全部后台写操作）。
+
+### 方式二：本机 `uv` 源码开发启动（推荐改代码热重载与本机 GPU 加速）
+
+依赖 **Python 3.12+**、**[uv](https://docs.astral.sh/uv/)** 与 **Docker**。底层存储运行在容器中，Python 进程直接运行在宿主机虚拟环境（首次以本地检索模式启动会下载约 `3.3 GB` 的 `BAAI/bge-m3` 与 `BAAI/bge-reranker-v2-m3` 权重，国内网络可配置 `HF_ENDPOINT=https://hf-mirror.com`；若本机曾设置 `UV_INDEX_URL` 等全局镜像变量，执行 `--locked` 前请先清除以免与锁文件源校验冲突）：
 
 ```bash
 uv sync --locked
 uv run --locked pawhelp-start --bootstrap
 ```
 
-### 方式二：分步拉起基础设施与知识索引
+如需单独排错或手动拆解执行基础设施迁移与导库，也可运行与上方脚本完全等价的分步命令（本机 `127.0.0.1` 同源直连自动免密解锁后台写操作）：
 
 ```bash
 docker compose up -d --wait mysql etcd minio milvus && uv run --locked alembic upgrade head
@@ -160,7 +170,7 @@ uv run --locked python -m scripts.ingest_knowledge && uv run --locked python -m 
 uv run --locked python -m scripts.start
 ```
 
-启动完成后访问 <http://127.0.0.1:8000/> 进入买家智能客服前台，访问 <http://127.0.0.1:8000/rag-eval> 进入知识运营与评测后台（本机 `127.0.0.1` 同源访问自动免密解锁全部后台写操作）。公开云部署蓝图（`render.yaml` + 托管向量 API 模式 `RETRIEVAL_BACKEND=api`）与运维安全清单详见 [运行与部署指南](docs/operations.md)。
+更多无卡云托管蓝图（`render.yaml` Blueprint）与生产限流配置详见 [运行与部署指南](docs/operations.md)。
 
 <details>
 <summary><strong>常用开发校验命令与仓库目录结构（点击展开）</strong></summary>

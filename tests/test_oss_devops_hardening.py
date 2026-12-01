@@ -132,6 +132,11 @@ def test_compliance_security_git_compose_and_ci_contracts() -> None:
 
     compose = (ROOT / "compose.yaml").read_text(encoding="utf-8")
     assert "--default-time-zone=+00:00" in compose
+    assert 'profiles: ["full"]' in compose
+    assert "mysql:3306" in compose
+    assert "http://milvus:19530" in compose
+    assert "${CONTAINER_RETRIEVAL_BACKEND:-api}" in compose
+    assert "http://127.0.0.1:8000/health" in compose
 
     compose_lf = (ROOT / "compose.langfuse.yaml").read_text(encoding="utf-8")
     assert "cgr.dev/chainguard/minio" not in compose_lf
@@ -166,6 +171,8 @@ def test_compliance_security_git_compose_and_ci_contracts() -> None:
     assert "scripts.seed_db" not in operations
     assert "docker compose up -d --wait" in readme
     assert "docker compose up -d --wait" in operations
+    assert "docker compose --profile full up -d --build --wait" in readme
+    assert "docker compose --profile full up -d --build --wait" in operations
     assert "--bootstrap" in readme
     assert "HF_ENDPOINT" in readme
     assert "UV_INDEX_URL" in readme
@@ -470,9 +477,21 @@ def test_adrs_baseline_snapshots_readme_and_scoring_fingerprint_intact() -> None
     alignment = report_dataset_alignment(baseline, ROOT / DEFAULT_EVAL_CASES_PATH)
     assert alignment == {"status": "current", "changed_cases": 0}
 
-    for img_name in ("interrupt-flow.png", "chat.png", "kb.png", "rag-eval.png", "review.png"):
+    for img_name in (
+        "logo.svg",
+        "hero-showcase.webp",
+        "flywheel-showcase.webp",
+        "interrupt-flow.png",
+        "chat.png",
+        "kb.png",
+        "rag-eval.png",
+        "review.png",
+    ):
         img_path = ROOT / "docs" / "images" / img_name
-        assert img_path.is_file() and img_path.stat().st_size > 10_000
+        min_bytes = 1_000 if img_name.endswith(".svg") else 10_000
+        assert img_path.is_file() and img_path.stat().st_size > min_bytes
+        if img_name.endswith((".svg", ".webp")):
+            assert f"docs/images/{img_name}" in readme
 
     assert "[![Release: v0.2.0](https://img.shields.io/badge/release-v0.2.0-blue.svg)](CHANGELOG.md)" in readme
     assert "English Overview" in readme

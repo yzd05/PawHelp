@@ -70,6 +70,48 @@ services:
       retries: 3
     volumes: ["milvus_data:/var/lib/milvus"]
 
+  app:
+    profiles: ["full"]
+    build:
+      context: .
+      args:
+        LOCAL_BGE_MODELS: ${LOCAL_BGE_MODELS:-0}
+    image: pawhelp-app:local
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      PORT: "8000"
+      DATABASE_URL: ${CONTAINER_DATABASE_URL:-mysql+asyncmy://${MYSQL_USER:-pawhelp}:${MYSQL_PASSWORD:-pawhelp_dev}@mysql:3306/${MYSQL_DATABASE:-pawhelp}?charset=utf8mb4}
+      MILVUS_URI: ${CONTAINER_MILVUS_URI:-http://milvus:19530}
+      RETRIEVAL_BACKEND: ${CONTAINER_RETRIEVAL_BACKEND:-api}
+      MCP_LOGISTICS_URL: http://127.0.0.1:8101/mcp
+      MCP_AFTERSALES_URL: http://127.0.0.1:8102/mcp
+      NO_PROXY: 127.0.0.1,localhost,mysql,milvus,etcd,minio
+      no_proxy: 127.0.0.1,localhost,mysql,milvus,etcd,minio
+      PUBLIC_DEMO_READONLY: ${PUBLIC_DEMO_READONLY:-true}
+      ADMIN_TOKEN: ${ADMIN_TOKEN:-pawhelp-local-docker}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "${APP_BIND_HOST:-127.0.0.1}:${APP_PORT:-8000}:8000"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      milvus:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import json,sys,urllib.request; d=json.loads(urllib.request.urlopen('http://127.0.0.1:8000/health',timeout=5).read()); sys.exit(0 if d.get('status')=='ok' and d.get('knowledge_models')=='ready' else 1)
+      interval: 15s
+      timeout: 5s
+      retries: 12
+      start_period: 45s
+
 volumes:
   mysql_data:
     name: pawhelp_mysql_data
