@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.2.0 — 2026-12-01
+
+Public cloud deployment, hosted BGE retrieval backend, Gemini 3 compatibility, and console UX polish.
+
+### Cloud deployment, retrieval & model compatibility
+
+- Added hosted `BAAI/bge-m3` embedding and `BAAI/bge-reranker-v2-m3` reranking backend (`RETRIEVAL_BACKEND=api`) with an isolated SHA-256 `scoring_fingerprint` and independently calibrated `EvidenceGate` artifact (`config/evidence-calibration.api.json`, threshold `0.221`, `0/24` hold-out unsafe accepts, `0.95` recall), preserving byte-identical local inference (`0.174`).
+- Added Google AI Studio OpenAI-compatible adapter (`_CompatibleChatOpenAI` for `gemini-3.8-flash` / `gemini-2.5-flash`) with strict 8-key `FunctionDeclaration` schema sanitization, Gemini 3 `thought_signature` multi-turn tool-call support, retired-model auto-upgrade, and concurrency-safe `503` high-demand failover to Flash-Lite models.
+- Added public deployment guards and cloud connectors: rightmost-IP proxy-safe `ChatRateLimiter` (`per-minute`, `per-day`, and global daily caps), `PUBLIC_DEMO_READONLY` (`403` on unauthenticated mutations while keeping evaluation/knowledge dashboards readable), managed Milvus `MILVUS_TOKEN`, automatic TiDB Cloud `certifi` TLS setup, slimmed `Dockerfile` and Render Free Python Blueprint (`render.yaml` + `requirements-deploy.txt`, ~371 MiB full-stack RSS), and demand-driven `context-status` polling so idle instances spin down cleanly.
+
+### Storefront, consoles & documentation
+
+- Redesigned all 6 web consoles (buyer chat, `/rag-eval`, `/observability`, `/kb`, `/review`, `/topics`) with unified Soft Neo-Brutalist styling, a buyer/operator portfolio switcher bar, per-visitor seeded order cards (`/v1/orders`), and refreshed `2x` Retina screenshots.
+- Rewrote `README.md` in plain developer Chinese with explicit scope boundaries around synthetic demo data and dataset-bound thresholds.
+
 ## 0.1.0 — 2026-11-17
 
 Initial open-source preview release of **PawHelp**.

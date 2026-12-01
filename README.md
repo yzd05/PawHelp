@@ -3,10 +3,12 @@
 [![Source checks](https://github.com/yzd05/PawHelp/actions/workflows/source-checks.yml/badge.svg)](https://github.com/yzd05/PawHelp/actions/workflows/source-checks.yml)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Release: v0.1.0](https://img.shields.io/badge/release-v0.1.0-blue.svg)](CHANGELOG.md)
+[![Release: v0.2.0](https://img.shields.io/badge/release-v0.2.0-blue.svg)](CHANGELOG.md)
 [![M8ven Score](https://m8ven.ai/badge/mcp/yzd05-pawhelp-e9nxnf?variant=verified)](https://m8ven.ai/mcp/yzd05-pawhelp-e9nxnf?s=readme)
 
 宠物用品店的电商客服 Agent，用 FastAPI、LangGraph、MySQL 8.4 和 Milvus 2.6 实现。前台能回答售后政策和商品问题、查订单和物流、登记售后工单；后台用来维护知识库和查看检索评测。
+
+在线体验：<https://pawhelp-6iv3.onrender.com>（买家客服前台） · <https://pawhelp-6iv3.onrender.com/rag-eval>（检索评测与只读后台）。部署在免费实例上，闲置 15 分钟会自动休眠，首次打开若遇冷启动唤醒约需等待 40～50 秒；每个浏览器会自动分配独立的访客 ID 与演示订单，互不干扰。
 
 做这个项目时主要关心三件事：
 
@@ -120,4 +122,4 @@ tests/          单元测试、浏览器检查和 MySQL 集成测试
 
 ## English Overview
 
-PawHelp is a customer-support agent for a fictional pet-supplies store, built with FastAPI, LangGraph, MySQL 8.4 and Milvus 2.6. It answers policy and product questions with cited sources and declines when the knowledge base has nothing to support an answer. It also looks up orders and shipping, and asks the user to confirm before creating a ticket. A 500-question test set, 90 of them out of scope, is used to compare retrieval strategies. Most documentation is in Chinese.
+PawHelp is a customer-support agent for a fictional pet-supplies store, built with FastAPI, LangGraph, MySQL 8.4 and Milvus 2.6. It answers policy and product questions with cited sources and declines when the knowledge base has nothing to support an answer. It also looks up orders and shipping, and asks the user to confirm before creating a ticket. A 500-question test set, 90 of them out of scope, is used to compare retrieval strategies. Live demo: <https://pawhelp-6iv3.onrender.com> (hosted on a free tier that sleeps after 15 minutes of inactivity; the first load may take ~45 seconds to wake up). Most documentation is in Chinese.
