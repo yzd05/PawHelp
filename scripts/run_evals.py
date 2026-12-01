@@ -2,15 +2,9 @@ import asyncio
 import json
 import os
 from pathlib import Path
-import sys
 from typing import Any, NamedTuple
 
 from langchain_core.messages import AIMessage, HumanMessage
-
-ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
-os.chdir(ROOT)
 
 from app.chat import StreamingChatModel, text_from_chunk
 from app.config import Settings, get_settings
@@ -18,6 +12,7 @@ from app.context import prepare_context
 from app.extraction import AfterSalesExtractor
 from app.llm import create_chat_model, create_fast_chat_model
 
+ROOT = Path(__file__).resolve().parents[1]
 EVALS_DIR = ROOT / "evals"
 PUBLIC_EXTRACTION_FIELDS = ("order_id", "request_type", "expected_solution")
 
@@ -163,6 +158,7 @@ async def evaluate_chats(model: StreamingChatModel, settings: Settings) -> tuple
 
 async def main() -> int:
 
+    os.chdir(ROOT)
     try:
         settings = get_settings()
     except Exception:

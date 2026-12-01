@@ -2,18 +2,14 @@ import argparse
 import asyncio
 from collections import Counter
 import json
-import sys
 from pathlib import Path
 from typing import Any
-
-ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
 
 from app.config import get_settings
 from app.llm import create_chat_model
 from app.workflow.understanding import IntentDecision, ResolvedQuestion, RoutePlan, classify_intent, plan_route
 
+ROOT = Path(__file__).resolve().parents[1]
 CASES_PATH = ROOT / "evals" / "intent_cases.jsonl"
 
 
@@ -37,7 +33,7 @@ def mismatches(case: dict[str, Any], decision: IntentDecision, plan: RoutePlan) 
 
 
 async def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--runs", type=int, default=3, help="classifier calls per case")
     args = parser.parse_args()
     try:
