@@ -217,7 +217,7 @@ def test_preloaded_knowledge_models_report_loading_then_outcome(monkeypatch, fai
                 break
             time.sleep(0.05)
     assert body == {"status": "ok", "knowledge_models": "failed" if fails else "ready"}
-    assert sorted(warmed) == (["reranker"] if fails else ["embedder", "reranker"])
+    assert warmed == ([] if fails else ["embedder", "reranker"])
 
 
 def _context_file_handlers() -> list[logging.FileHandler]:

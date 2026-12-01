@@ -91,9 +91,8 @@ async def warm_knowledge_models(
 
     started = time.perf_counter()
     try:
-        await asyncio.gather(
-            asyncio.to_thread(embedder.warm), asyncio.to_thread(reranker.warm)
-        )
+        await asyncio.to_thread(embedder.warm)
+        await asyncio.to_thread(reranker.warm)
     except Exception:
         logger.exception("knowledge model warm-up failed; models load on first query")
         raise

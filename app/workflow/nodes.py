@@ -51,9 +51,14 @@ _NEEDS_FIRST_TURN_RESOLVE = re.compile(
     r"它|这个|那个|这笔|那笔|这单|那单|这件|那件|刚才|之前|上次|前面|上面|同款|前者|后者|处理.*(?:订单|单号)"
 )
 _ACTION_POLICY_TAIL_RE = re.compile(
-    r"(?:帮我|给我|我要|我想|麻烦|请|申请)?\s*(?:退货|退款|退钱|退掉|退单|换货|取消(?:订单)?|撤单)\s*[。！!]*$"
+    r"(?:帮我|给我|我要|我想|麻烦|请|申请|想)?\s*(?:退货|退款|退钱|退掉|退单|换货|取消(?:订单)?|撤单)"
+    r"(?:\s*(?:或者?|或|/|、|和)\s*(?:退货|退款|退钱|退掉|退单|换货|取消(?:订单)?|撤单))?\s*[。！!]*$"
 )
 _QUESTION_MARKER_RE = re.compile(r"[?？]|(?:吗|呢|么)\s*[。！!]*$|怎么|如何|多少|多久|谁|哪|能否|可否|可以.*吗|还能")
+_BARE_RETURN_QUERY_RE = re.compile(r"(?:退货|退款|退钱|取消(?:订单)?|撤单)")
+_EXTRA_CONDITION_RE = re.compile(
+    r"拆封|破损|坏|裂|漏|故障|保修|维修|换货|发票|安装|回收|上门|偏远|运费|邮费|积分|优惠券|价保|定制|生鲜|猫砂"
+)
 
 
 def _order_policy_context(raw_observation: str) -> tuple[str, str]:
@@ -72,13 +77,13 @@ def _order_policy_context(raw_observation: str) -> tuple[str, str]:
     delivered_at = obs.get("delivered_at")
     if status == "pending_payment":
         state_desc = "待付款未发货"
-        hint = "订单处于待付款未发货状态，需同时覆盖：订单未发货前可在我的订单自助取消、如何申请退款说明。"
+        hint = "订单处于待付款未发货状态，需覆盖：订单可以修改或取消吗（订单未发货前可在我的订单自助取消）、如何申请退款。"
     elif status == "processing":
         state_desc = "已付款待发货"
-        hint = "订单处于已付款待发货状态，需同时覆盖：订单未发货前自助取消、如何申请退款与退款原路退回规则。"
+        hint = "订单处于已付款待发货状态，需覆盖：订单可以修改或取消吗（订单未发货前可在我的订单自助取消）、如何申请退款。"
     elif status == "shipped":
         state_desc = "已发货运输中尚未签收"
-        hint = "订单已发货在途尚未签收，需同时覆盖：已发货订单无法修改或直接取消、拒收包裹后的退款规则、如何申请退款及7天无理由退货规则。"
+        hint = "订单已发货在途尚未签收，需同时覆盖：订单可以修改或取消吗（已发货可拒收后走退款流程）、拒收后的退款、无理由退货适用范围。"
     elif status == "delivered":
         days_note = ""
         if isinstance(delivered_at, str) and delivered_at:
@@ -91,7 +96,7 @@ def _order_policy_context(raw_observation: str) -> tuple[str, str]:
             except ValueError:
                 pass
         state_desc = f"已签收{days_note}"
-        hint = f"订单{state_desc}，需覆盖：自签收之日起7天无理由退货期限与条件、如何申请退款、换货与保修政策。"
+        hint = f"订单{state_desc}，需覆盖：自签收之日起7天无理由退货适用范围、如何申请退款、换货与保修政策。"
     else:
         state_desc = status_label
         hint = ""
@@ -116,8 +121,20 @@ def _order_policy_question(question: str, summary_tag: str) -> str:
         cleaned,
     )
     cleaned = re.sub(r"\s+", " ", cleaned).strip() or question
-    if not _QUESTION_MARKER_RE.search(cleaned) and _ACTION_POLICY_TAIL_RE.search(cleaned):
-        cleaned = cleaned.rstrip("。！! ") + "的适用规则与办理方式是什么？"
+    has_question = bool(_QUESTION_MARKER_RE.search(cleaned))
+    bare_return_action = not has_question and bool(_ACTION_POLICY_TAIL_RE.search(cleaned)) and not _EXTRA_CONDITION_RE.search(cleaned)
+    bare_return_query = has_question and bool(_BARE_RETURN_QUERY_RE.search(cleaned)) and not _EXTRA_CONDITION_RE.search(cleaned)
+    if bare_return_action or (bare_return_query and ("状态为已发货" in summary_tag or "状态为待付款" in summary_tag or "状态为已付款待发货" in summary_tag)):
+        if "状态为已发货" in summary_tag:
+            cleaned = "已发货订单能否取消或拒收退款，以及签收后无理由退货规则是什么？"
+        elif "状态为待付款" in summary_tag or "状态为已付款待发货" in summary_tag:
+            cleaned = "订单未发货前可以取消吗，以及如何申请退款？"
+        elif "状态为已签收" in summary_tag:
+            cleaned = "是否符合无理由退货期限条件，以及如何申请退款？"
+        else:
+            cleaned = cleaned.rstrip("。！! ") + "的适用规则是什么？"
+    elif not has_question and _ACTION_POLICY_TAIL_RE.search(cleaned):
+        cleaned = cleaned.rstrip("。！! ") + "的适用规则是什么？"
     return f"（已核实{summary_tag}）{cleaned}"
 
 

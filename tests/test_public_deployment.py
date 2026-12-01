@@ -464,8 +464,8 @@ def test_order_policy_question_grounds_all_order_states_and_preserves_out_of_sco
     q_shipped = _order_policy_question("那这个我不想要了，帮我退货（订单 1002）", tag_shipped)
     assert "1002" not in q_shipped
     assert "已发货运输中尚未签收" in q_shipped
-    assert "适用规则与办理方式是什么？" in q_shipped
-    assert "，" not in q_shipped
+    assert "已发货订单能否取消或拒收退款" in q_shipped
+    assert "无理由退货规则是什么？" in q_shipped
 
     ten_days_ago = (datetime.now(UTC) - timedelta(days=10, hours=2)).isoformat().replace("+00:00", "Z")
     expired_obs = json.dumps(
@@ -489,7 +489,7 @@ def test_order_policy_question_grounds_all_order_states_and_preserves_out_of_sco
     q_unpaid = _order_policy_question("订单 1003 猫抓板我不买了，帮我取消或者退钱", tag_unpaid)
     assert "1003" not in q_unpaid
     assert "待付款未发货" in q_unpaid
-    assert "适用规则与办理方式是什么？" in q_unpaid
+    assert "订单未发货前可以取消吗" in q_unpaid
 
     q_oos = _order_policy_question("订单 1001 的猫爬架支持预约师傅上门拆旧回收吗？", tag_expired)
     assert q_oos.endswith("猫爬架支持预约师傅上门拆旧回收吗？")
