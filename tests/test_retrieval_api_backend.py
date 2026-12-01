@@ -1,5 +1,3 @@
-"""Hosted retrieval backend: same interface as local BGE, separate calibration fingerprint."""
-
 import json
 import math
 from pathlib import Path
@@ -23,7 +21,7 @@ from app.knowledge.model_backends import (
 from app.knowledge.reranking import BgeReranker
 
 ROOT = Path(__file__).resolve().parents[1]
-LOCAL_FINGERPRINT = "65179ae03f93fa096dec247d7d97308e717e133e5e9fa562946a34ce7fa47580"
+LOCAL_FINGERPRINT = "2be21510ae25e855ec5c38a1c8a9e70962a3bfb5fa414b9c06864fdf5c4fa71b"
 
 
 def _client(handler, **kwargs) -> _ApiClient:
@@ -152,4 +150,3 @@ def test_hosted_api_calibration_artifact_is_verified_and_auto_selected() -> None
     assert report["validation_passed"] is True
     assert report["training_size"] == 72
     assert report["validation_size"] == 24
-

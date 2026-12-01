@@ -1,4 +1,3 @@
-"""Authoritative 17-topic taxonomy for offline flywheel classification."""
 from dataclasses import dataclass, asdict
 import hashlib
 import json

@@ -1,4 +1,3 @@
-"""Database reads/updates for offline topic classification, not chat routing."""
 from collections import Counter
 from datetime import datetime, timezone
 from sqlalchemy import select
@@ -20,8 +19,6 @@ class TopicPool:
                 ReviewQueue,LowConfidenceQuestion.matched_review_id==ReviewQueue.id).outerjoin(
                 TopicClassification,LowConfidenceQuestion.id==TopicClassification.question_id).order_by(LowConfidenceQuestion.id.desc())
         if pending:
-            # Current classifier consumes semantically complete flywheel text.
-            # Unmerged raw pronouns are not guessed as a subject.
             statement=statement.where(TopicClassification.id.is_(None),ReviewQueue.id.is_not(None))
         if limit is not None:
             statement = statement.limit(limit)
@@ -35,7 +32,6 @@ class TopicPool:
         if reclassify:
             statement=statement.on_duplicate_key_update(labels=statement.inserted.labels,classified_at=statement.inserted.classified_at)
         else:
-            # Concurrent runners remain idempotent without refreshing timestamps.
             statement=statement.on_duplicate_key_update(question_id=statement.inserted.question_id)
         async with self.sessions() as session:
             async with session.begin():

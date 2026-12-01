@@ -1,5 +1,3 @@
-"""Persistent owned order reads with one atomic, non-overwriting demo initialization."""
-
 from collections import OrderedDict
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -50,8 +48,6 @@ class OrderData:
                 _remember_seeded(cache, user_id)
             else:
                 cache.move_to_end(user_id)
-            # A concurrent no-op upsert does not advance a REPEATABLE READ snapshot.
-            # Commit initialization before opening a fresh read transaction.
             async with session.begin():
                 yield OrderRepository(session)
 

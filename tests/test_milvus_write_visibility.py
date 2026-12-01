@@ -1,5 +1,3 @@
-"""A committed knowledge batch must be visible before MySQL marks it done."""
-
 from app.knowledge.embedding import VECTOR_DIMENSION
 from app.knowledge.vector_store import MilvusKnowledgeStore
 
@@ -35,7 +33,7 @@ class FlushGatedClient:
 def test_upsert_flushes_batch_before_reporting_success() -> None:
     store = MilvusKnowledgeStore("http://milvus.invalid")
     client = FlushGatedClient()
-    store._client = client  # type: ignore[assignment]
+    store._client = client
 
     store.upsert(
         ["7"],
@@ -50,7 +48,7 @@ def test_upsert_flushes_batch_before_reporting_success() -> None:
 def test_existing_collection_is_loaded_before_vectorization() -> None:
     store = MilvusKnowledgeStore("http://milvus.invalid")
     client = FlushGatedClient()
-    store._client = client  # type: ignore[assignment]
+    store._client = client
 
     store.ensure_collection()
 
@@ -60,7 +58,7 @@ def test_existing_collection_is_loaded_before_vectorization() -> None:
 def test_first_online_search_loads_existing_collection() -> None:
     store = MilvusKnowledgeStore("http://milvus.invalid")
     client = FlushGatedClient()
-    store._client = client  # type: ignore[assignment]
+    store._client = client
 
     assert store.search_bm25("邮费", limit=5) == []
 

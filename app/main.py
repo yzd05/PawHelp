@@ -1,5 +1,3 @@
-"""FastAPI application factory and lazy ASGI entry point."""
-
 import asyncio
 from collections.abc import AsyncIterator, Callable
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
@@ -62,7 +60,6 @@ logger = logging.getLogger(__name__)
 
 
 class _SecurityHeadersMiddleware:
-    """Attach HTTP security headers while exempting OpenAPI docs from strict CSP."""
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
@@ -91,7 +88,6 @@ class _SecurityHeadersMiddleware:
 async def warm_knowledge_models(
     embedder: BgeM3Embedder | ApiBgeM3Embedder, reranker: BgeReranker | ApiBgeReranker
 ) -> None:
-    """Load BGE weights in the background; a chat arriving earlier waits on the load lock."""
 
     started = time.perf_counter()
     try:
@@ -105,7 +101,6 @@ async def warm_knowledge_models(
 
 
 async def _close_vector_store(vector_store: object) -> None:
-    """Release any live Milvus client on shutdown without masking earlier errors."""
 
     try:
         close = getattr(vector_store, "close", None)
@@ -135,7 +130,6 @@ def _evaluation_runner_kwargs(
     evaluator_fn: Callable[..., object],
     resources: dict[str, object],
 ) -> dict[str, object]:
-    """Pass pre-initialized runtime resources only when the evaluation signature accepts them."""
 
     parameters = inspect.signature(evaluator_fn).parameters
     accepts_var_kw = any(
@@ -160,10 +154,6 @@ def create_app(
     *,
     fast_model: object | None = None,
 ) -> FastAPI:
-    """Create an initialized API application and its runtime dependencies.
-
-    ``runtime_root`` receives the context log and conversation checkpoints.
-    """
 
     active_settings = settings or get_settings()
     active_model = model or create_chat_model(active_settings)
@@ -182,7 +172,7 @@ def create_app(
     vector_store = MilvusKnowledgeStore.from_settings(active_settings)
     reranker = build_reranker(active_settings)
     query_planner = QueryUnderstandingService(
-        active_fast_model,  # type: ignore[arg-type]
+        active_fast_model,
         method=active_settings.structured_output_method,
     )
     knowledge_search = HybridKnowledgeSearch(
@@ -198,12 +188,11 @@ def create_app(
     )
     active_tool_chat = tool_chat_service or WorkflowChatService(
         settings=active_settings,
-        model=active_model,  # type: ignore[arg-type]
+        model=active_model,
         session_factory=active_session_factory,
         knowledge_search=knowledge_search,
         fast_model=active_fast_model,
     )
-    # Write-time checks compare the entry as written: no model rewrite of the query.
     consistency_search = HybridKnowledgeSearch(
         active_session_factory,
         embedder,
@@ -223,7 +212,7 @@ def create_app(
         documents_root=KNOWLEDGE_DOCUMENTS_PATH,
         vectorize_batch_size=active_settings.vectorize_batch_size,
         conversation_extractor=ConversationKnowledgeExtractor(
-            active_fast_model,  # type: ignore[arg-type]
+            active_fast_model,
             method=active_settings.structured_output_method,
         ),
         conversation_batch_size=active_settings.conversation_mining_batch_size,
@@ -264,7 +253,6 @@ def create_app(
     else:
         active_rag_eval_runner = rag_eval_runner
     rag_eval_lock = asyncio.Lock()
-    # Retry policy must be set before SDK clients are constructed, not mutated afterwards.
     flywheel_model = model or create_chat_model(active_settings, max_retries=0)
     flywheel = Flywheel(
         active_settings, active_session_factory, flywheel_model, active_knowledge_admin
@@ -299,7 +287,6 @@ def create_app(
             scheduled.start()
             if isinstance(active_tool_chat, WorkflowChatService):
                 async with AsyncExitStack() as runtime:
-                    # Only the served app writes files; other apps (tests) keep checkpoints in memory.
                     if runtime_root is not None:
                         runtime.callback(configure_context_logging(runtime_root))
                         checkpoint_dir = runtime_root / ".runtime"
@@ -311,7 +298,7 @@ def create_app(
                             await runtime.enter_async_context(checkpoints)
                         )
                     if hasattr(active_tool_chat, "startup_check"):
-                        active_tool_chat.startup_check()  # type: ignore[attr-defined]
+                        active_tool_chat.startup_check()
                     elif hasattr(active_tool_chat, "_memory"):
                         active_tool_chat._memory.startup_check()
                     try:
@@ -400,7 +387,6 @@ def create_app(
 
 
 class LazyASGIApp:
-    """Defer ``create_app`` until ASGI lifespan/request startup so importing ``app.main`` is side-effect free."""
 
     def __init__(self, factory: Callable[[], FastAPI]) -> None:
         self._factory = factory
@@ -428,5 +414,4 @@ class LazyASGIApp:
         return getattr(self._resolve(), name)
 
 
-# Module-level ASGI entry point used by ``uvicorn app.main:app``; initialized lazily on first serve.
 app = LazyASGIApp(lambda: create_app(preload_models=True, runtime_root=PROJECT_ROOT))

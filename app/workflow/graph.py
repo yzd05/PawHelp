@@ -1,5 +1,3 @@
-"""Deterministic conversation workflow around the tool-aware agent node."""
-
 from __future__ import annotations
 
 import asyncio
@@ -76,12 +74,11 @@ from app.workflow.understanding import Intent, Route
 
 logger = logging.getLogger(__name__)
 
-# Backward-compatible reference to the deduplicated workflow execution rules.
 _AGENT_RULES = WORKFLOW_AGENT_RULES
 
 
 class PendingWorkflowAction(ValueError):
-    """An unfinished confirmation must not be overwritten by a new turn."""
+    pass
 
 
 class WorkflowState(TypedDict, total=False):
@@ -125,7 +122,6 @@ class WorkflowState(TypedDict, total=False):
 
 
 class WorkflowChatService:
-    """Production LangGraph conversational service with standalone persistence and scoped turn locks."""
 
     _citations_are_valid = staticmethod(citations_are_valid)
     _done_event = staticmethod(build_done_event)
@@ -220,7 +216,6 @@ class WorkflowChatService:
             yield
 
     async def prepare_turn(self, request: ChatRequest) -> PreparedTurn:
-        """Validate budget and persist the user turn without holding open locks across generators."""
 
         self._memory.validate_budget()
         user_tokens = self._memory.count([HumanMessage(content=request.message)])
@@ -281,7 +276,6 @@ class WorkflowChatService:
             return conversation.id, row.id
 
     async def _reconstruct_history_from_db(self, conversation_id: int) -> list[BaseMessage]:
-        """Rebuild checkpoint history on cold start, recovering queried_orders from persisted traces/audit logs."""
 
         async with self._session_factory() as session:
             rows = await MessageRepository(session).list_ordered(conversation_id)
@@ -407,7 +401,6 @@ class WorkflowChatService:
         self._checkpointer = checkpointer
 
     def _build_graph(self, turn: PreparedTurn) -> tuple[Any, TurnNodes]:
-        """Compile this turn's graph; nodes carry transient context, the graph only routes."""
 
         nodes = TurnNodes(self, turn)
         agent = ToolAgentNodes(self, turn, nodes)
@@ -491,7 +484,6 @@ class WorkflowChatService:
         values = checkpoint.checkpoint.get("channel_values", {}) if checkpoint else {}
         incoming = [m for m in turn.prepared_context.messages if not isinstance(m, SystemMessage)]
         if values.get("context_version") != 7:
-            # Cold checkpoint bootstrap or version upgrade: reconstruct canonical DB history once.
             if turn.layered_context:
                 rebuilt = await self._reconstruct_history_from_db(turn.conversation_id)
                 seen_ids = {m.id for m in rebuilt if m.id}
@@ -606,7 +598,6 @@ class WorkflowChatService:
                         snapshot.values["user_message_id"],
                     )
                     memory.schedule(turn.conversation_id, turn.user_id, view)
-                # Greetings make poor titles; wait for the first substantive question.
                 if not snapshot.tasks and snapshot.values.get("message_id") and snapshot.values.get("intent") != "闲聊":
                     self._titles.schedule(turn.conversation_id, turn.user_id, snapshot.values["raw_question"])
                 for task in snapshot.tasks:

@@ -1,5 +1,3 @@
-"""Request and response models for customer-service operations."""
-
 from enum import Enum
 from typing import Literal
 from uuid import UUID
@@ -16,7 +14,6 @@ from pydantic import (
 
 
 class ChatRequest(BaseModel):
-    """One browser-authored turn for the server-owned persistence workflow."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -27,7 +24,6 @@ class ChatRequest(BaseModel):
     @field_validator("message")
     @classmethod
     def normalize_message(cls, value: str) -> str:
-        """Normalize a customer turn and reject empty content."""
 
         value = value.strip()
         if not value:
@@ -36,7 +32,6 @@ class ChatRequest(BaseModel):
 
 
 class PublicToolTrace(BaseModel):
-    """Registry-approved metadata for one tool badge in hydrated history."""
 
     tool_call_id: str
     name: str
@@ -47,7 +42,6 @@ class PublicToolTrace(BaseModel):
 
 
 class PublicSource(BaseModel):
-    """Browser-safe citation metadata resolved from a private tool result."""
 
     number: PositiveInt
     chunk_id: PositiveInt
@@ -56,7 +50,6 @@ class PublicSource(BaseModel):
 
 
 class PublicMessage(BaseModel):
-    """Browser-safe hydrated conversation content."""
 
     id: int
     role: Literal["user", "assistant"]
@@ -86,7 +79,6 @@ class TicketActionRequest(BaseModel):
 
 
 class OrderSelectionRequest(BaseModel):
-    """A user click on an explicitly synthetic order card."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -104,7 +96,6 @@ class TicketConfirmationRequest(BaseModel):
 
 
 class RefundRequestAction(BaseModel):
-    """Explicitly submitted form, separate from model-generated chat text."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -121,7 +112,6 @@ class RefundRequestAction(BaseModel):
 
 
 class RequestType(str, Enum):
-    """Supported categories for an after-sales customer request."""
 
     REFUND = "refund"
     RETURN = "return"
@@ -134,7 +124,6 @@ class RequestType(str, Enum):
 
 
 class AfterSalesExtraction(BaseModel):
-    """The normalized facts extracted from one after-sales description."""
 
     order_id: str | None = Field(
         default=None, description="Customer-provided order identifier, if available."
@@ -146,7 +135,6 @@ class AfterSalesExtraction(BaseModel):
 
 
 class ExtractionRequest(BaseModel):
-    """One customer description to normalize into after-sales facts."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -159,7 +147,6 @@ class ExtractionRequest(BaseModel):
     @field_validator("description")
     @classmethod
     def description_must_not_be_empty(cls, value: str) -> str:
-        """Normalize and reject whitespace-only customer descriptions."""
 
         description = value.strip()
         if not description:
@@ -178,7 +165,6 @@ MAX_REVIEW_ANSWER_BYTES = 30_000
 
 
 class KnowledgeMaterial(BaseModel):
-    """One local Markdown source available for chunk preview."""
 
     path: str
     name: str
@@ -192,7 +178,6 @@ class KnowledgeMaterial(BaseModel):
 
 
 class KnowledgePreviewRequest(BaseModel):
-    """Select one repository-owned Markdown source for a dry-run preview."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -200,7 +185,6 @@ class KnowledgePreviewRequest(BaseModel):
 
 
 class MarkdownKnowledgeRequest(BaseModel):
-    """A full Markdown document to preview or ingest through the real chunker."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -218,7 +202,6 @@ class MarkdownKnowledgeRequest(BaseModel):
 
 
 class KnowledgeDraftView(BaseModel):
-    """One structure-aware chunk before persistence."""
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -231,7 +214,6 @@ class KnowledgeDraftView(BaseModel):
 
 
 class MarkdownKnowledgePreviewItem(KnowledgeDraftView):
-    """One preview row annotated with table and duplicate signals."""
 
     is_table_block: bool
     duplicate: bool
@@ -254,7 +236,6 @@ class MarkdownKnowledgeIngestResult(BaseModel):
 
 
 class ManualKnowledgeRequest(BaseModel):
-    """A manually authored knowledge entry."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -304,7 +285,6 @@ class ManualKnowledgeRequest(BaseModel):
 
 
 class ReviewRequest(BaseModel):
-    """Operator-approved answer for flywheel publication."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -321,7 +301,6 @@ class ReviewRequest(BaseModel):
 
 
 class KnowledgeCitationView(BaseModel):
-    """Public citation fields safe for customer-facing source popups."""
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -333,7 +312,6 @@ class KnowledgeCitationView(BaseModel):
 
 
 class KnowledgeChunkView(KnowledgeDraftView):
-    """Operator-console authoritative knowledge state."""
 
     id: int
     vector_id: str | None
@@ -343,7 +321,6 @@ class KnowledgeChunkView(KnowledgeDraftView):
 
 
 class KnowledgeChunkPage(BaseModel):
-    """One server-paginated slice plus whole-library status totals."""
 
     items: list[KnowledgeChunkView]
     page: PositiveInt
@@ -364,7 +341,6 @@ class KnowledgeOverview(BaseModel):
     milvus_total: int | None
     milvus_collection: str
     dual_write_consistent: bool | None
-    # None: no published calibration records the non-document entries it was collected with.
     calibration_entries_changed: bool | None = None
 
 
@@ -392,19 +368,16 @@ class KnowledgeMiningResult(BaseModel):
 
 
 class KnowledgeVectorizeResult(BaseModel):
-    """Result of one recoverable pending-vectorization action."""
 
     vectorized: int
 
 
 class KnowledgeDeleteResult(BaseModel):
-    """Result of deleting one authoritative chunk and its vector."""
 
     deleted: int
 
 
 class KnowledgeRecheckFlag(BaseModel):
-    """A kept entry that duplicates or contradicts the rebuilt knowledge."""
 
     chunk_id: int
     verdict: Literal["duplicate", "conflict"]
@@ -412,7 +385,6 @@ class KnowledgeRecheckFlag(BaseModel):
 
 
 class KnowledgeSyncResult(BaseModel):
-    """Result of replacing imported sources with the current server files."""
 
     replaced: int
     ingested: int
@@ -423,7 +395,6 @@ class KnowledgeSyncResult(BaseModel):
 
 
 class KnowledgeSearchRequest(BaseModel):
-    """A semantic retrieval self-test query."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -445,7 +416,6 @@ class KnowledgeSearchRequest(BaseModel):
 
 
 class KnowledgeSearchResult(BaseModel):
-    """Retrieval diagnostics for the local knowledge console."""
 
     matches: list["KnowledgeSearchMatch"]
     strategy: Literal["dense", "bm25", "hybrid", "hybrid_rerank"]
@@ -459,7 +429,6 @@ class KnowledgeSearchMatch(KnowledgeChunkView):
 
 
 class RagEvalRunRequest(BaseModel):
-    """Explicit confirmation for one potentially billable evaluation run."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -468,7 +437,6 @@ class RagEvalRunRequest(BaseModel):
 
 
 class FaithCaseReviewRequest(BaseModel):
-    """Human decision for one model-flagged answer, guarded against stale forms."""
 
     model_config = ConfigDict(extra="forbid")
 

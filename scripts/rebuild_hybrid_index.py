@@ -1,5 +1,3 @@
-"""Idempotently rebuild the retrieval hybrid collection from authoritative MySQL."""
-
 import asyncio
 
 from app.config import get_settings

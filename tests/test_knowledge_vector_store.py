@@ -1,10 +1,7 @@
-"""Milvus diagnostics used by the knowledge console."""
-
 from app.knowledge.vector_store import MilvusKnowledgeStore
 
 
 class ResyncedClient:
-    """Milvus after a re-sync: 44 deleted rows still counted in statistics."""
 
     def has_collection(self, *, collection_name: str) -> bool:
         return True
@@ -19,7 +16,7 @@ class ResyncedClient:
 
 def test_entity_count_excludes_rows_deleted_by_a_resync() -> None:
     store = MilvusKnowledgeStore("http://milvus.invalid")
-    store._client = ResyncedClient()  # type: ignore[assignment]
+    store._client = ResyncedClient()
     store._ensured = True
 
     assert store.count_entities() == 112

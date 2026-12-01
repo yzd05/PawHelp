@@ -1,5 +1,3 @@
-"""Public SSE chat endpoint behavior."""
-
 import json
 from collections.abc import AsyncIterator, Sequence
 
@@ -58,7 +56,7 @@ def _post(service: FakeToolChatService, body: object):
         settings=_settings(),
         model=FakeCombinedModel(),
         session_factory=_UnusedSessionFactory(),
-        tool_chat_service=service,  # type: ignore[arg-type]
+        tool_chat_service=service,
     )
     with TestClient(app) as client:
         return client.post("/v1/chat/stream", json=body)

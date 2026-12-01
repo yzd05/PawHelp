@@ -1,5 +1,3 @@
-"""Ordered message persistence."""
-
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -7,13 +5,11 @@ from app.database.models import Message
 
 
 class MessageRepository:
-    """Persist and load conversation messages in database order."""
 
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
     async def add_user(self, conversation_id: int, content: str) -> Message:
-        """Append one user message."""
 
         row = Message(conversation_id=conversation_id, role="user", content=content)
         self._session.add(row)
@@ -21,7 +17,6 @@ class MessageRepository:
         return row
 
     async def list_ordered(self, conversation_id: int) -> list[Message]:
-        """Load canonical history in monotonically assigned message-id order."""
 
         rows = await self._session.scalars(
             select(Message)
@@ -43,7 +38,6 @@ class MessageRepository:
         reply_to_message_id: int | None = None,
         retrieved_chunks: list[dict] | None = None,
     ) -> Message:
-        """Append a model response or model-issued tool-call request."""
 
         row = Message(
             conversation_id=conversation_id,
@@ -64,7 +58,6 @@ class MessageRepository:
     async def add_tool(
         self, conversation_id: int, content: str, tool_call_id: str
     ) -> Message:
-        """Append a trusted tool result with its model correlation identifier."""
 
         row = Message(
             conversation_id=conversation_id,

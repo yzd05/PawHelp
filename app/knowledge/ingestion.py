@@ -1,5 +1,3 @@
-"""One-shot curated knowledge ingestion from Markdown files."""
-
 from pathlib import Path
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,7 +16,6 @@ _DIRECTORY_TYPES = {
 async def ingest_curated_knowledge(
     session: AsyncSession, documents_root: Path
 ) -> int:
-    """Persist one curated corpus, refusing an ambiguous repeated import."""
 
     repository = KnowledgeRepository(session)
     if await repository.has_curated_knowledge():

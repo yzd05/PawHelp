@@ -1,11 +1,3 @@
-"""Compare Jev with the LLM evidence check on the archived 500-question run (paid; not run in CI).
-
-Every hybrid_rerank case already records the exact evidence the served gate read and, when
-the relevance prefilter passed, the LLM's verdict. Jev reads the same payload, so the LLM
-baseline needs no new model calls. Labels are expected_answerable. Case IDs ending in 0 or 5
-are the validation split, fixed before any Jev score was seen; thresholds use the rest only.
-"""
-
 import argparse
 import asyncio
 from datetime import date
@@ -43,7 +35,6 @@ def load_cases(report: dict) -> list[dict]:
 
 
 def choose_bounds(train: list[dict]) -> tuple[float, float]:
-    """Jev accepts above every training negative and refuses below every training positive."""
     negatives = [c["p_yes"] for c in train if not c["label"]]
     positives = [c["p_yes"] for c in train if c["label"]]
     if not negatives or not positives:
@@ -54,7 +45,6 @@ def choose_bounds(train: list[dict]) -> tuple[float, float]:
 
 
 def policy(case: dict, bounds: tuple[float, float]) -> tuple[bool | None, str]:
-    """What jev mode serves for this case: Jev outside the band, else the recorded LLM verdict."""
     lower, upper = bounds
     if case["p_yes"] >= upper:
         return True, "jev"
@@ -64,7 +54,6 @@ def policy(case: dict, bounds: tuple[float, float]) -> tuple[bool | None, str]:
 
 
 def gate_metrics(cases: list[dict], bounds: tuple[float, float]) -> dict:
-    """Served-path comparison: only cases whose relevance prefilter passed reach either judge."""
     served = [c for c in cases if c["served"]]
     decided = [(c, *policy(c, bounds)) for c in served]
     return {
@@ -173,7 +162,7 @@ async def main() -> int:
     settings = get_settings()
     if args.from_results:
         saved = json.loads(args.from_results.read_text(encoding="utf-8"))
-        cases, dataset = saved["cases"], saved["summary"]["dataset"]  # the run's own data, not today's report
+        cases, dataset = saved["cases"], saved["summary"]["dataset"]
     else:
         report = json.loads(REPORT.read_text(encoding="utf-8"))
         from typesafe_sdk import AsyncTypeSafeClient

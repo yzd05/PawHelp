@@ -1,5 +1,3 @@
-"""ORM declarations for the customer-service and knowledge schemas."""
-
 from datetime import datetime
 from decimal import Decimal
 
@@ -27,7 +25,6 @@ def _updated_at() -> Mapped[datetime]:
 
 
 class ToolAuditLog(Base):
-    """Best-effort tool audit; deliberately no foreign keys."""
     __tablename__ = "tool_audit_logs"
     __table_args__ = (Index("idx_conversation_id", "conversation_id"), Index("idx_tool_name", "tool_name"), Index("idx_status", "status"), {"mysql_engine": "InnoDB", "mysql_charset": "utf8mb4"})
     id: Mapped[int] = mapped_column(BIGINT(unsigned=True), primary_key=True, autoincrement=True)
@@ -46,7 +43,6 @@ class ToolAuditLog(Base):
 
 
 class Conversation(Base):
-    """A customer-service conversation owned by one anonymous browser user."""
 
     __tablename__ = "conversations"
 
@@ -68,7 +64,6 @@ class Conversation(Base):
 
 
 class ConversationSummary(Base):
-    """Immutable facts from one previously unsummarized message interval."""
 
     __tablename__ = "conversation_summaries"
     __table_args__ = (
@@ -85,7 +80,6 @@ class ConversationSummary(Base):
 
 
 class Message(Base):
-    """One ordered user, assistant, or tool record in a conversation."""
 
     __tablename__ = "messages"
 
@@ -114,7 +108,6 @@ class Message(Base):
 
 
 class Ticket(Base):
-    """A human-support escalation created from a trusted tool call."""
 
     __tablename__ = "tickets"
 
@@ -133,7 +126,6 @@ class Ticket(Base):
 
 
 class Order(Base):
-    """A stable order owned by one demo browser identity."""
 
     __tablename__ = "orders"
 
@@ -151,7 +143,6 @@ class Order(Base):
 
 
 class Shipment(Base):
-    """One shipment linked to the owner's order, with a current status."""
 
     __tablename__ = "shipments"
     __table_args__ = (
@@ -172,7 +163,6 @@ class Shipment(Base):
 
 
 class ShipmentEvent(Base):
-    """An ordered, timestamped shipment observation."""
 
     __tablename__ = "shipment_events"
 
@@ -184,7 +174,6 @@ class ShipmentEvent(Base):
 
 
 class RefundRequest(Base):
-    """User-submitted application, never an executed payment refund."""
 
     __tablename__ = "refund_requests"
     __table_args__ = (
@@ -210,7 +199,6 @@ class RefundRequest(Base):
 
 
 class KnowledgeChunk(Base):
-    """The authoritative text and vectorization state for one knowledge chunk."""
 
     __tablename__ = "knowledge_chunks"
 
@@ -250,7 +238,6 @@ class KnowledgeChunk(Base):
 
 
 class QAExtractionStaging(Base):
-    """A conversation-derived QA candidate awaiting global deduplication."""
 
     __tablename__ = "qa_extraction_staging"
 
@@ -271,7 +258,6 @@ class QAExtractionStaging(Base):
 
 
 class LowConfidenceQuestion(Base):
-    """A question rejected because the available knowledge was not useful."""
 
     __tablename__ = "low_confidence_questions"
 
@@ -293,7 +279,6 @@ class LowConfidenceQuestion(Base):
 
 
 class TopicClassification(Base):
-    """Current offline topic result; never written by realtime chat."""
     __tablename__ = "topic_classifications"
     __table_args__ = (UniqueConstraint("question_id", name="uk_question_id"),
         {"mysql_engine": "InnoDB", "mysql_charset": "utf8mb4"})
@@ -333,7 +318,6 @@ class EvalRun(Base):
 
 
 class RequestObservation(Base):
-    """Actual usage for one graph invocation, including interrupted/resumed invocations."""
     __tablename__ = "request_observations"
     __table_args__ = (Index("idx_observation_intent", "intent"), {"mysql_engine": "InnoDB", "mysql_charset": "utf8mb4"})
     id: Mapped[str] = mapped_column(VARCHAR(36), primary_key=True)
@@ -348,7 +332,6 @@ class RequestObservation(Base):
 
 
 class FaithCase(Base):
-    """A persistent ledger row for one evaluation case judged unfaithful."""
 
     __tablename__ = "faith_cases"
 
@@ -379,7 +362,6 @@ class FaithCase(Base):
     resolved_at: Mapped[datetime | None] = mapped_column(DATETIME(), nullable=True)
 
 
-# Preserve the approved DDL names and avoid ORM-generated index names.
 Index("idx_user_id", Conversation.user_id)
 Index("idx_conversation_id", Message.conversation_id)
 Index("idx_conversation_id", Ticket.conversation_id)

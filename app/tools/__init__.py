@@ -1,5 +1,3 @@
-"""Validated, model-callable customer-service tools."""
-
 from app.tools.business import ToolRuntime, build_business_tools
 from app.tools.executor import (
     InvalidToolArguments,

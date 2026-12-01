@@ -1,5 +1,3 @@
-"""Deterministic and live-service contracts for labelled workflow tool evaluation."""
-
 from random import Random
 
 from langchain_core.messages import AIMessageChunk
@@ -58,7 +56,6 @@ async def table_counts(
 
 
 def test_logistics_case_requires_done_succeeded_and_grounded_answer() -> None:
-    """An error after grounded text must not satisfy a labelled answer case."""
 
     result = score_case(
         expected_tool="query_logistics",
@@ -75,7 +72,6 @@ def test_logistics_case_requires_done_succeeded_and_grounded_answer() -> None:
 
 
 def test_logistics_accepts_chinese_status_paraphrase_but_rejects_refund_claim() -> None:
-    """The fixed logistics facts must be complete and free of contradictory claims."""
 
     common = {
         "expected_tool": "query_logistics",
@@ -94,7 +90,6 @@ def test_logistics_accepts_chinese_status_paraphrase_but_rejects_refund_claim() 
 
 
 def test_logistics_rejects_negated_status_and_invented_eta_but_allows_location_paraphrase() -> None:
-    """Fixed logistics rules must preserve polarity and reject ETA claims absent from data."""
 
     common = {
         "expected_tool": "query_logistics",
@@ -142,7 +137,6 @@ def test_logistics_fixed_case_handles_colloquial_negation_and_unknown_eta() -> N
 
 
 def test_return_policy_accepts_paraphrase_but_rejects_added_refund_fact() -> None:
-    """Knowledge evaluation must validate policy facts rather than exact answer copying."""
 
     common = {
         "expected_tool": "knowledge_retrieval",
@@ -169,7 +163,6 @@ def test_return_policy_accepts_paraphrase_but_rejects_added_refund_fact() -> Non
 
 
 def test_return_policy_allows_conditions_wording_but_rejects_unsupported_benefits() -> None:
-    """Policy-specific facts must not be confused with a retrieval miss or new benefits."""
 
     common = {
         "expected_tool": "knowledge_retrieval",
@@ -241,7 +234,6 @@ def test_postage_case_requires_semantic_hit_and_grounded_answer() -> None:
 async def test_runner_rejects_partial_post_tool_answer_and_cleans_rows(
     mysql_session, capsys
 ) -> None:
-    """A convergence error after a real tool result must exit nonzero and clean up."""
 
     session_factory = async_sessionmaker(mysql_session.bind, expire_on_commit=False)
 
@@ -285,7 +277,6 @@ async def test_runner_rejects_partial_post_tool_answer_and_cleans_rows(
 async def test_runner_rejects_full_answer_when_final_persistence_fails_and_cleans_rows(
     mysql_session, capsys
 ) -> None:
-    """A final-row persistence error after complete text cannot become acceptance."""
 
     session_factory = async_sessionmaker(mysql_session.bind, expire_on_commit=False)
 
@@ -326,7 +317,6 @@ async def test_runner_rejects_full_answer_when_final_persistence_fails_and_clean
 async def test_runner_success_is_done_succeeded_safe_and_repeatable(
     mysql_session, capsys
 ) -> None:
-    """Repeated workflow evaluation runs must pass cleanly without DB residue."""
 
     session_factory = async_sessionmaker(mysql_session.bind, expire_on_commit=False)
     before = await table_counts(session_factory)
@@ -366,7 +356,6 @@ async def test_runner_success_is_done_succeeded_safe_and_repeatable(
 def test_main_hides_model_setup_exception_and_returns_stable_failure(
     monkeypatch, capsys
 ) -> None:
-    """CLI startup errors must not leak a traceback or private provider failure."""
 
     async def fail_runner(*_args: object, **_kwargs: object) -> int:
         raise RuntimeError("private model setup failure secret=do-not-print")

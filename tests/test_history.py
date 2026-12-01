@@ -1,5 +1,3 @@
-"""Server-owned history reconstruction and public hydration contracts."""
-
 from langchain_core.messages import AIMessage, ToolMessage
 
 from app.database.models import Message
@@ -15,7 +13,6 @@ def make_row(
     tool_calls: list[object] | None = None,
     tool_call_id: str | None = None,
 ) -> Message:
-    """Build detached ORM rows without invoking a database session."""
 
     return Message(
         id=row_id,
@@ -28,7 +25,6 @@ def make_row(
 
 
 def test_tool_rows_reconstruct_matching_tool_message() -> None:
-    """Stored tool metadata must rebuild LangChain's correlated message pair."""
 
     messages = to_langchain_messages(
         [
@@ -51,7 +47,6 @@ def test_tool_rows_reconstruct_matching_tool_message() -> None:
 
 
 def test_public_history_hides_tool_results_and_arguments_and_groups_safe_badge() -> None:
-    """Hydration exposes only user/final assistant text and registry-approved labels."""
 
     public = to_public_messages(
         [
@@ -130,7 +125,6 @@ def test_workflow_suggestion_and_citations_survive_history_hydration() -> None:
 
 
 def test_public_history_omits_unknown_tool_names() -> None:
-    """A persisted but unregistered tool never becomes a browser badge."""
 
     public = to_public_messages(
         [
@@ -184,7 +178,6 @@ def test_public_history_rebuilds_safe_faq_sources_from_private_tool_result() -> 
 
 
 def test_interrupted_tool_trace_does_not_cross_into_the_next_user_turn() -> None:
-    """A later no-tool response must not inherit an unfinished turn's badge."""
 
     public = to_public_messages(
         [
@@ -211,7 +204,6 @@ def test_interrupted_tool_trace_does_not_cross_into_the_next_user_turn() -> None
 
 
 def test_chat_request_normalizes_one_user_message() -> None:
-    """The new request cannot carry a transcript or a whitespace-only turn."""
 
     request = ChatRequest(
         user_id="00000000-0000-0000-0000-000000000001",

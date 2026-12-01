@@ -1,5 +1,3 @@
-"""Small local knowledge-console service over the existing RAG components."""
-
 import asyncio
 from collections.abc import Sequence
 from datetime import UTC, datetime
@@ -71,7 +69,6 @@ def _duplicate_flags(
 def dual_write_is_consistent(
     counts: dict[str, int], milvus_total: int | None
 ) -> bool | None:
-    """Require every authoritative row to have exactly one Milvus counterpart."""
 
     if milvus_total is None:
         return None
@@ -96,27 +93,26 @@ def _supports_extra_entries(checker: object) -> bool:
 
 
 class KnowledgeMaterialNotFound(ValueError):
-    """Raised when a preview path is not an allowed local Markdown source."""
+    pass
 
 
 class KnowledgeChunkNotFound(ValueError):
-    """Raised when a cited authoritative chunk is missing or not vectorized."""
+    pass
 
 
 class KnowledgeDuplicateError(ValueError):
-    """Raised when a write repeats existing knowledge."""
+    pass
 
 
 class KnowledgeConflictError(ValueError):
-    """Raised when a write contradicts existing knowledge."""
+    pass
 
 
 class KnowledgeCheckUnavailable(RuntimeError):
-    """Raised when the consistency check cannot run; nothing is written."""
+    pass
 
 
 class KnowledgeAdminService:
-    """Expose curated sources, pending writes, vectorization, and search."""
 
     def __init__(
         self,
@@ -145,7 +141,6 @@ class KnowledgeAdminService:
         self._mutation_lock = asyncio.Lock()
 
     def count_materials(self) -> int:
-        """Count supported Markdown files without reading or chunking their contents."""
 
         if not self._documents_root.exists():
             return 0
@@ -159,7 +154,6 @@ class KnowledgeAdminService:
         return total
 
     def list_materials(self) -> list[KnowledgeMaterial]:
-        """List only supported Markdown files below the configured root."""
 
         materials: list[KnowledgeMaterial] = []
         if not self._documents_root.exists():
@@ -189,7 +183,6 @@ class KnowledgeAdminService:
         return materials
 
     def preview(self, relative_path: str) -> list[KnowledgeDraft]:
-        """Chunk one allowed material without writing to MySQL."""
 
         relative = Path(relative_path)
         if relative.is_absolute():
@@ -227,7 +220,7 @@ class KnowledgeAdminService:
                 questions=draft.questions,
                 answer=draft.answer,
                 section_path=draft.section_path,
-                content_type=draft.content_type,  # type: ignore[arg-type]
+                content_type=draft.content_type,
                 is_key_clause=draft.is_key_clause,
                 is_table_block=_is_table_block(draft.answer),
                 duplicate=duplicate,
@@ -349,7 +342,6 @@ class KnowledgeAdminService:
         )
 
     def _calibration_entries_changed(self, kept) -> bool | None:
-        """Manual and mined entries are served with the documents but change at runtime, so only warn."""
 
         try:
             recorded = json.loads(self._calibration_path.read_text(encoding="utf-8"))["kept_entries_sha256"]
@@ -463,7 +455,6 @@ class KnowledgeAdminService:
     async def update_chunk(
         self, chunk_id: int, request: ManualKnowledgeRequest
     ) -> KnowledgeChunk:
-        """Replace one chunk, then upsert its stable Milvus primary key."""
 
         await self.assert_consistent(request.questions, request.answer, exclude_id=chunk_id)
         async with self._mutation_lock:
@@ -488,7 +479,6 @@ class KnowledgeAdminService:
             return await self._get_any_chunk(chunk_id)
 
     async def assert_consistent(self, question: str, answer: str, *, exclude_id: int | None = None) -> None:
-        """Refuse a write that duplicates or contradicts existing knowledge."""
 
         if self._consistency_checker is None:
             return
@@ -513,7 +503,6 @@ class KnowledgeAdminService:
         exclude_self: bool = False,
         check_intra_batch: bool = False,
     ) -> list:
-        """Check entries before any write; one unavailable check aborts the whole batch."""
 
         if self._consistency_checker is None or not drafts:
             return [SimpleNamespace(verdict="new")] * len(drafts)
@@ -566,13 +555,12 @@ class KnowledgeAdminService:
                 events[index].set()
 
         await asyncio.gather(*(check_index(i, draft) for i, draft in enumerate(drafts)))
-        unavailable = next((result for result in results if result.verdict == "unavailable"), None)  # type: ignore[union-attr]
+        unavailable = next((result for result in results if result.verdict == "unavailable"), None)
         if unavailable is not None:
-            raise KnowledgeCheckUnavailable(unavailable.message)  # type: ignore[union-attr]
+            raise KnowledgeCheckUnavailable(unavailable.message)
         return list(results)
 
     async def delete_chunk(self, chunk_id: int) -> None:
-        """Tombstone, delete from Milvus, then remove the MySQL authority row."""
 
         async with self._mutation_lock:
             async with self._session_factory() as session, session.begin():
@@ -586,7 +574,6 @@ class KnowledgeAdminService:
                 await KnowledgeRepository(session).delete_ids([chunk_id])
 
     async def sync_materials(self) -> KnowledgeSyncResult:
-        """Replace Markdown imports and remove legacy FAQ-table vectors."""
 
         markdown_sources = [
             (material.path, self.preview(material.path))
@@ -643,7 +630,6 @@ class KnowledgeAdminService:
         )
 
     async def _recheck_kept_entries(self) -> tuple[int, list[KnowledgeRecheckFlag], bool]:
-        """Report kept entries the rebuilt documents now repeat or contradict; never deletes them."""
 
         if self._consistency_checker is None:
             return 0, [], False
@@ -692,7 +678,6 @@ class KnowledgeAdminService:
             )
 
     async def vectorize_pending(self) -> int:
-        """Drain pending rows once; concurrent button presses share one run."""
 
         async with self._mutation_lock:
             return await self._vectorize_pending_unlocked(reconcile=True)

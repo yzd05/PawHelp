@@ -1,7 +1,3 @@
-"""Start the local stack in one command: containers, migrations, MCP servers, classifier and app.
-
-Ctrl+C stops every process this script started; containers keep running for a fast restart.
-"""
 import argparse
 import asyncio
 import json
@@ -19,7 +15,6 @@ ROOT = Path(__file__).resolve().parents[1]
 LOGS = ROOT / ".runtime" / "logs"
 CONTAINERS = ("mysql", "etcd", "minio", "milvus")
 CLASSIFIER_MODEL = ROOT / "data" / "topic-classifier" / "model"
-# Local services must never be sent through a system or VPN proxy.
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 WINDOWS = os.name == "nt"
 
@@ -71,7 +66,6 @@ class Stack:
         LOGS.mkdir(parents=True, exist_ok=True)
         log = LOGS / f"{name}.log"
         child_env = {**self.env, **(extra_env or {})}
-        # Own process group, so Ctrl+C reaches this script first and children stop in order.
         flags = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if WINDOWS else {"start_new_session": True}
         with log.open("wb") as handle:
             process = subprocess.Popen([sys.executable, *args], cwd=ROOT, env=child_env,
@@ -131,7 +125,6 @@ async def _inspect_knowledge_state(settings) -> tuple[bool, int]:
 
 
 def bootstrap_knowledge(settings=None) -> tuple[bool, bool]:
-    """Import curated Markdown docs and vectorize pending chunks in short-lived subprocesses."""
     if settings is None:
         from app.config import get_settings
 
@@ -163,7 +156,6 @@ def main() -> None:
     parser.add_argument("--no-classifier", action="store_true", help="不启动主题分类器（8110）")
     args = parser.parse_args()
     sys.stdout.reconfigure(line_buffering=True)
-    # Ctrl+Break, a closed console or SIGTERM must stop the children too, not orphan them.
     for name in ("SIGBREAK", "SIGTERM"):
         if hasattr(signal, name):
             signal.signal(getattr(signal, name), signal.default_int_handler)

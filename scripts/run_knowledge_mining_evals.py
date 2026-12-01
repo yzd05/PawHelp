@@ -1,5 +1,3 @@
-"""Evaluate the conversation-mining prompt with one labelled model call."""
-
 import asyncio
 import json
 from pathlib import Path

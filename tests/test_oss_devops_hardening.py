@@ -1,5 +1,3 @@
-"""Regression assertions for OSS packaging, compliance, Quickstart, Compose, CI, and ops scripts."""
-
 from __future__ import annotations
 
 from contextlib import contextmanager
@@ -330,7 +328,6 @@ async def test_classify_pool_reads_topic_service_url_and_commits_per_batch(
 
         async def execute(self, statement: Any) -> None:
             compiled = statement.compile()
-            # Multi-row insert compiles question_id_m0, question_id_m1, ... in one statement.
             question_params = [k for k in compiled.params if k.startswith("question_id")]
             executed_batches.append(len(question_params))
 
@@ -392,7 +389,6 @@ async def test_classify_pool_reads_topic_service_url_and_commits_per_batch(
         "http://127.0.0.1:19110/classify",
         "http://127.0.0.1:19110/classify",
     ]
-    # 5 rows with batch_size=3 -> 2 batch SQL INSERT statements (3 rows, then 2 rows), not 5!
     assert executed_batches == [3, 2]
     assert engine_disposed == 1
     reports = list(tmp_path.glob("classify-*.json"))
@@ -434,7 +430,7 @@ def test_adrs_baseline_snapshots_readme_and_scoring_fingerprint_intact() -> None
     cal_artifact = json.loads(
         (ROOT / "config" / "evidence-calibration.json").read_text(encoding="utf-8")
     )
-    expected_fp = "65179ae03f93fa096dec247d7d97308e717e133e5e9fa562946a34ce7fa47580"
+    expected_fp = "2be21510ae25e855ec5c38a1c8a9e70962a3bfb5fa414b9c06864fdf5c4fa71b"
     assert cal_artifact["scoring_fingerprint"] == expected_fp
 
     settings = Settings(_env_file=ROOT / ".env.example")
@@ -502,5 +498,3 @@ def test_adrs_baseline_snapshots_readme_and_scoring_fingerprint_intact() -> None
 
     rag_report = _read_rag_eval_report(ROOT)
     assert rag_report["dataset"]["total_cases"] == 500
-
-

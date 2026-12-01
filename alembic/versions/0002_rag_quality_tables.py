@@ -1,9 +1,3 @@
-"""Create retrieval low-confidence and faithfulness ledgers.
-
-Revision ID: 0002_rag_quality_tables
-Revises: 0001_initial_schema
-"""
-
 from collections.abc import Sequence
 
 from alembic import op

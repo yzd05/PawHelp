@@ -1,5 +1,3 @@
-"""Public HTTP router assembly. Existing create_api_router imports remain valid."""
-
 from fastapi import APIRouter
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 

@@ -1,5 +1,3 @@
-"""Persistence for low-confidence questions and faithfulness cases."""
-
 from collections.abc import Sequence
 from datetime import datetime, timezone
 
@@ -11,15 +9,14 @@ from app.database.models import FaithCase, LowConfidenceQuestion
 
 
 class FaithCaseNotFound(Exception):
-    """The case is absent from the persistent review ledger."""
+    pass
 
 
 class FaithCaseConflict(Exception):
-    """The review form no longer describes the current ledger row."""
+    pass
 
 
 class QualityRepository:
-    """Write quality signals without exposing database details to services."""
 
     def __init__(self, session: AsyncSession) -> None:
         self._session = session

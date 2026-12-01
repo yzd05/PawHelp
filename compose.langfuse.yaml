@@ -1,5 +1,3 @@
-# Based on the official Langfuse v4 Compose template, isolated from MySQL/Milvus.
-# Secrets: copy .env.langfuse.example to .env.langfuse and replace ALL placeholders.
 name: pawhelp-observability
 services:
   langfuse-worker:

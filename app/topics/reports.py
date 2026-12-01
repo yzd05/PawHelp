@@ -1,5 +1,3 @@
-"""Read-only report projection. Never loads weights or starts classifier jobs."""
-
 from datetime import datetime, timezone
 import json
 import math
@@ -46,7 +44,6 @@ def _labels(value, *, empty=False) -> bool:
 
 
 def _valid(key: str, data) -> bool:
-    """Validate the nested fields consumed by the projection and browser."""
     if key == "errors":
         return isinstance(data, list) and all(
             isinstance(row, dict) and isinstance(row.get("text"), str)
@@ -166,7 +163,6 @@ def _latest_batch(root: Path) -> dict:
         if not report["present"] or not isinstance(report["data"], dict):
             return {"present": False, "error": "最近批次记录不可读"}
         data = report["data"]
-        # Deliberately omit per-question scores, text, and input hashes.
         return {"present": True, "status": data.get("status"), "started_at": data.get("started_at"),
                 "finished_at": data.get("finished_at"), "model_version": data.get("model_version"),
                 "pending": data.get("pending"), "saved": sum(row.get("status") == "saved" for row in data.get("classified", [])),
@@ -178,7 +174,6 @@ def _latest_batch(root: Path) -> dict:
 def acceptance_reports(project: Path) -> dict:
     root = project / "data" / "topic-classifier"
     result = {key: read_report(root, path) for key, path in REPORT_FILES.items()}
-    # Shape checks turn incomplete files into local empty states, not whole-page crashes.
     for key, report in result.items():
         if report["present"] and not _valid(key, report["data"]):
             report.update(present=False, error="报告结构无效")
@@ -201,7 +196,6 @@ def acceptance_reports(project: Path) -> dict:
     result["evaluation"].update(stale=bool(reasons), stale_reasons=reasons)
     if result["golden"]["present"]:
         result["golden"]["stale"] = result["golden"]["data"].get("taxonomy_hash") != TAXONOMY_HASH
-    # Error samples have no version field: only trust a companion evaluation and matching totals.
     rows = result["errors"].get("data", [])
     compatible_errors = (bool(evaluation) and not reasons
                          and len(rows) == evaluation.get("errors", {}).get("wrong_samples")
@@ -213,7 +207,6 @@ def acceptance_reports(project: Path) -> dict:
         row["text"] = redact(str(row.get("text", "")))
     scan = result["threshold"].get("data", {})
     result["threshold"]["validation_size"] = len(scan.get("validation_scores", []))
-    # The browser needs aggregate trials, not thousands of raw probabilities.
     scan.pop("validation_scores", None)
     scan.pop("validation_labels", None)
     scan["matches_model"] = bool(scan) and scan.get("chosen", {}).get("threshold") == model.get("threshold")

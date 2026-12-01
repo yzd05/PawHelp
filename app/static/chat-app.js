@@ -450,7 +450,6 @@
         try {
           payload = await response.json();
         } catch (_) {
-          /* keep fallback */
         }
         throw new PublicFacingError(errorMessage(payload, fallback));
       }
@@ -529,7 +528,6 @@
         try {
           payload = await response.json();
         } catch (_) {
-          /* keep fallback */
         }
         throw new PublicFacingError(errorMessage(payload, fallback));
       }
@@ -853,7 +851,6 @@
       renderConversationList(rows);
       return rows;
     } catch (_) {
-      /* silent degradation, current conversation stays usable */
     }
   }
 
@@ -935,7 +932,6 @@
         try {
           payload = await response.json();
         } catch (_) {
-          /* keep fallback */
         }
         throw new PublicFacingError(errorMessage(payload, `加载对话记录失败（${response.status}）`));
       }
@@ -1268,7 +1264,6 @@
         try {
           payload = await response.json();
         } catch (_) {
-          /* keep fallback */
         }
         throw new PublicFacingError(errorMessage(payload, `服务请求失败（${response.status}）`));
       }
@@ -1301,7 +1296,6 @@
   input.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
-      // Guard Chinese/CJK IME candidate confirmation across Chromium, Firefox, and Safari.
       if (event.isComposing || event.keyCode === 229) {
         return;
       }
@@ -1398,7 +1392,6 @@
       }
       sidebarOrdersSection.hidden = sidebarOrderList.childElementCount === 0;
     } catch (_) {
-      /* offline static fixture servers do not implement /v1/orders */
     }
   }
 

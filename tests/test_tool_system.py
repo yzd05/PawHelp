@@ -1,4 +1,3 @@
-"""Tool registry and execution contracts: validation, retries, audit, MCP policy."""
 import asyncio
 import json
 from types import SimpleNamespace
@@ -137,7 +136,7 @@ async def test_bad_local_schema_reference_rejected_or_returned_with_audit():
     schema["$defs"] = {"Missing": {"type": "string"}}
     audit = AuditSessions()
     registry = ToolRegistry([candidate], runtime=SimpleNamespace(conversation_id=1, session_factory=audit))
-    del candidate.args_schema["$defs"]  # Defensive handling if an already registered mutable schema breaks.
+    del candidate.args_schema["$defs"]
     result = await ToolExecutor(registry).execute({"id": "bad", "name": "bad_schema", "args": {"value": "x"}})
     assert result.status == "校验拦下" and audit.rows[0].status == "校验拦下"
 

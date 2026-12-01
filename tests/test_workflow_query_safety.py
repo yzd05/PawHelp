@@ -1,4 +1,3 @@
-"""User-visible guardrails when model understanding or queries do not converge."""
 import pytest
 from langchain_core.messages import AIMessageChunk
 

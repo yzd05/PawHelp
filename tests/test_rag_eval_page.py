@@ -1,5 +1,3 @@
-"""RAG evaluation console delivery and report API contracts."""
-
 import pytest
 from fastapi.testclient import TestClient
 
@@ -83,7 +81,6 @@ def test_rag_eval_page_and_external_modules_are_served() -> None:
     assert '["答案语义覆盖"' not in module_script.text
 
 
-# The full report is a local, gitignored run artifact; CI has no copy.
 @pytest.mark.skipif(not RAG_EVAL_REPORT_PATH.exists(), reason="local retrieval report not generated")
 def test_local_report_is_served() -> None:
     with _admin_client(create_app(settings=_settings(), model=FakeChatModel())) as client:

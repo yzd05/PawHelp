@@ -1,5 +1,3 @@
-"""Run: uv run python -m mcp_servers.aftersales_server. No real aftersales backend."""
-
 import json
 import os
 from datetime import UTC, datetime, timedelta
@@ -29,9 +27,8 @@ async def scenario_for(order_id: str, ctx: Context) -> dict[str, Any]:
     return value
 
 
-@mcp.tool()
+@mcp.tool(description="查询演示订单保修状态；不是店铺政策承诺。")
 async def query_warranty(order_id: OrderId, ctx: Context) -> str:
-    """查询演示订单保修状态；不是店铺政策承诺。"""
     value = await scenario_for(order_id, ctx)
     signed = value.get("delivered_at")
     until = datetime.fromisoformat(signed) + timedelta(days=365) if signed else None
@@ -48,9 +45,10 @@ async def query_warranty(order_id: OrderId, ctx: Context) -> str:
     )
 
 
-@mcp.tool()
+@mcp.tool(
+    description="查询固定种子的演示退货进度，不执行退款，不代表退款申请表的真实处理状态。"
+)
 async def query_return_progress(order_id: OrderId, ctx: Context) -> str:
-    """查询固定种子的演示退货进度，不执行退款，不代表退款申请表的真实处理状态。"""
     await scenario_for(order_id, ctx)
     status = Random("return-demo:" + order_id).choice(("暂无演示退货记录", "演示审核中", "演示待寄回"))
     return json.dumps(

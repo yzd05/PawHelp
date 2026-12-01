@@ -1,5 +1,3 @@
-"""Persistence operations for one bounded conversation-mining batch."""
-
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -72,7 +70,6 @@ class KnowledgeCandidate:
 
 
 class KnowledgeMiningRepository:
-    """Select new sources, stage extraction, then promote unique candidates."""
 
     def __init__(
         self,
@@ -129,7 +126,6 @@ class KnowledgeMiningRepository:
         ]
 
     async def stats(self) -> dict[str, int]:
-        """Summarize the staging lifecycle and sources still awaiting extraction."""
 
         status_rows = await self._session.execute(
             select(
@@ -162,7 +158,6 @@ class KnowledgeMiningRepository:
         candidates: Sequence[KnowledgeCandidate],
         rejections: Sequence[str | None] = (),
     ) -> None:
-        """Stage candidates; a rejected one is discarded with its reason and never promoted."""
 
         reasons = list(rejections) if rejections else [None] * len(candidates)
         self._session.add_all(
@@ -185,7 +180,6 @@ class KnowledgeMiningRepository:
         batch_no: str,
         conversation_ids: Sequence[int],
     ) -> None:
-        """Record sources with no reusable QA so scheduled runs do not resend them."""
 
         self._session.add_all(
             [
@@ -202,7 +196,6 @@ class KnowledgeMiningRepository:
         await self._session.flush()
 
     async def deduplicate_and_promote(self) -> tuple[int, int]:
-        """Promote only new globally unique candidates in one transaction."""
 
         existing = list(
             await self._session.scalars(

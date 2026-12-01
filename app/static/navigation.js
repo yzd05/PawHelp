@@ -1,5 +1,4 @@
 "use strict";
-// Separate customer and operator navigation; authorization is enforced on the server.
 (() => {
   const ADMIN_TOKEN_KEY = "pawhelp.adminToken";
   const customerPage = location.pathname === "/";
@@ -31,7 +30,6 @@
       if (normalized) sessionStorage.setItem(ADMIN_TOKEN_KEY, normalized);
       else sessionStorage.removeItem(ADMIN_TOKEN_KEY);
     } catch {
-      /* sessionStorage unavailable */
     }
   }
 

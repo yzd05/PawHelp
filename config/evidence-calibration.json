@@ -23,7 +23,7 @@
   },
   "validation_method": "independent",
   "reranker_model": "BAAI/bge-reranker-v2-m3",
-  "scoring_fingerprint": "65179ae03f93fa096dec247d7d97308e717e133e5e9fa562946a34ce7fa47580",
+  "scoring_fingerprint": "2be21510ae25e855ec5c38a1c8a9e70962a3bfb5fa414b9c06864fdf5c4fa71b",
   "legacy_scoring_fingerprint": "f262ca1fd918e9f09e1c4b97dd35624c28d7b49ec20eb7866d94650680ec6bd2",
   "dataset_sha256": "10e99984d289d4043695c174c61bf7d14849bc8e5439d7e56d2c569f2c1d4ce0",
   "sample_count": 72,

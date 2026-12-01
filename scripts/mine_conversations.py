@@ -1,5 +1,3 @@
-"""Mine at most one bounded batch of historical conversations through the consistency gate."""
-
 import argparse
 import asyncio
 from pathlib import Path

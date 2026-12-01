@@ -1,19 +1,15 @@
-"""Explicit model-visible schemas for customer-service business tools."""
-
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class OrderArgs(BaseModel):
-    """Identify an order for order or logistics demonstration data."""
 
     model_config = ConfigDict(extra="forbid")
     order_id: str = Field(min_length=1, max_length=64)
 
 
 class LogisticsArgs(BaseModel):
-    """Prefer the tracking number from query_order; keep order_id compatibility."""
 
     model_config = ConfigDict(extra="forbid")
     tracking_no: str | None = Field(default=None, min_length=1, max_length=64, description="运单号，由查询订单返回")
@@ -27,19 +23,16 @@ class LogisticsArgs(BaseModel):
 
 
 class ProductArgs(BaseModel):
-    """Identify a product for demonstration catalogue data."""
 
     product: str = Field(min_length=1, max_length=200)
 
 
 class FAQArgs(BaseModel):
-    """Supply a customer question for knowledge search."""
 
     keyword: str = Field(min_length=1, max_length=100)
 
 
 class TicketArgs(BaseModel):
-    """Describe a request for human customer-support follow-up."""
 
     model_config = ConfigDict(extra="forbid")
     description: str = Field(min_length=1, max_length=2000, pattern=r"\S")

@@ -1,5 +1,3 @@
-"""Regression tests for Gemini compatibility and public-deployment guards."""
-
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -282,7 +280,6 @@ async def test_gemini_503_high_demand_fails_over_to_flash_lite_without_mutating_
     _UNAVAILABLE_GEMINI_MODELS.clear()
 
 
-
 def _limited_app(limiter: ChatRateLimiter) -> FastAPI:
     app = FastAPI()
 
@@ -311,7 +308,6 @@ async def test_chat_rate_limiter_enforces_ip_minute_day_and_global_caps() -> Non
         base_url="https://demo.example",
     ) as client_a:
         assert (await client_a.post("/chat")).status_code == 200
-        # Without a trusted proxy, X-Forwarded-For is ignored entirely.
         assert (
             await client_a.post("/chat", headers={"X-Forwarded-For": "198.51.100.9"})
         ).status_code == 200
@@ -345,7 +341,6 @@ async def test_trusted_proxy_uses_proxy_appended_ip_so_spoofed_prefix_cannot_byp
         transport=ASGITransport(app=app, client=("10.0.0.2", 5000)),
         base_url="https://demo.example",
     ) as proxy:
-        # The proxy appends the real peer last; a visitor can only forge the prefix.
         first = await proxy.post("/chat", headers={"X-Forwarded-For": "1.1.1.1, 203.0.113.7"})
         assert first.status_code == 200
         spoofed = await proxy.post("/chat", headers={"X-Forwarded-For": "8.8.8.8, 203.0.113.7"})
@@ -496,10 +491,5 @@ def test_order_policy_question_grounds_all_order_states_and_preserves_out_of_sco
     assert "待付款未发货" in q_unpaid
     assert "适用规则与办理方式是什么？" in q_unpaid
 
-    # Out-of-scope questions attached to an order must keep their exact question wording.
     q_oos = _order_policy_question("订单 1001 的猫爬架支持预约师傅上门拆旧回收吗？", tag_expired)
     assert q_oos.endswith("猫爬架支持预约师傅上门拆旧回收吗？")
-
-
-
-

@@ -23,7 +23,6 @@
       if (normalized) sessionStorage.setItem(ADMIN_TOKEN_KEY, normalized);
       else sessionStorage.removeItem(ADMIN_TOKEN_KEY);
     } catch {
-      /* sessionStorage unavailable */
     }
   }
 
@@ -45,7 +44,6 @@
     try {
       data = await response.json();
     } catch {
-      /* keep null */
     }
     if (!response.ok) {
       const detail = data?.detail;

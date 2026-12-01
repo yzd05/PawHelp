@@ -1,5 +1,3 @@
-"""Build an auditable sample pack; never auto-claim human approval."""
-
 import argparse
 import json
 import random
@@ -68,7 +66,6 @@ def prepare(real: Path, synthetic: Path, output: Path) -> None:
 
 
 def confirm(pack_path: Path, corrections_path: Path, output: Path, *, reviewer: str, approval: str) -> None:
-    """Snapshot explicit user approval of an assisted review, without changing originals."""
     if not reviewer.strip() or not approval.strip():
         raise ValueError("explicit reviewer and user approval quotation required")
     pack = json.loads(pack_path.read_text(encoding="utf-8"))

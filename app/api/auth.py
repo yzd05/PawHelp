@@ -1,5 +1,3 @@
-"""Shared operator authorization for local same-origin pages and admin tokens."""
-
 from collections.abc import Callable
 import hmac
 from ipaddress import ip_address
@@ -10,7 +8,6 @@ from fastapi import Header, HTTPException, Request
 
 
 def local_page_request(request: Request) -> bool:
-    """Trust neither forwarded addresses nor a Host resolved through DNS."""
 
     try:
         if request.client is None or not ip_address(request.client.host).is_loopback:
@@ -63,7 +60,6 @@ _local_page_request = local_page_request
 
 
 def bind_admin_settings(settings: object | None) -> Callable[[Request], None]:
-    """Attach router-scoped settings so standalone router mounts resolve ADMIN_TOKEN."""
 
     def _bind(request: Request) -> None:
         if settings is not None:
@@ -92,7 +88,6 @@ def _public_demo_readonly(request: Request) -> bool:
 
 
 def has_admin_credentials(request: Request, x_admin_token: str | None = None) -> bool:
-    """Return True when the caller explicitly presents local-admin or token headers."""
 
     return bool(x_admin_token) or request.headers.get("x-pawhelp-local-admin") == "1"
 
@@ -101,7 +96,6 @@ def authorize_private_read(
     request: Request,
     x_admin_token: Annotated[str | None, Header()] = None,
 ) -> None:
-    """Require operator credentials even in PUBLIC_DEMO_READONLY mode for visitor question text."""
 
     if not _public_demo_readonly(request):
         authorize(request, x_admin_token)
@@ -123,7 +117,6 @@ def authorize(
     request: Request,
     x_admin_token: Annotated[str | None, Header()] = None,
 ) -> None:
-    """Require verified loopback same-origin access, ADMIN_TOKEN, or public demo read-only."""
 
     expected = _expected_admin_token(request)
     if x_admin_token is not None:

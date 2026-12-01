@@ -1,4 +1,3 @@
-"""Read-only dashboard projections. No retrieval, model calls or publication."""
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -25,7 +24,6 @@ def _label_snapshot(directory, digest, artifact):
     if not isinstance(digest, str) or len(digest) != 64:
         raise ValueError("校准文件未绑定标注快照 SHA256，不能重现扫描")
     for path in sorted(directory.glob("*.json")):
-        # Only fixed local report files; never accept a caller-supplied path.
         if path.is_symlink() or path.stat().st_size > 10_000_000:
             continue
         raw = path.read_bytes()
@@ -59,8 +57,6 @@ def _label_snapshot(directory, digest, artifact):
 
 
 def _score_rows(rows):
-    # Replay the frozen v2 artifact explicitly, independent of the serving gate
-    # version. A historical report must not silently acquire a future formula.
     scored = []
     for row in rows:
         scores = sorted((max(0., min(1., float(chunk.get("score", 0))))
@@ -72,8 +68,6 @@ def _score_rows(rows):
 
 
 def _recommend(training, validation):
-    # Same frozen v2 selection policy as the published artifact. The validation
-    # set verifies a selection; it never influences selection or the tie break.
     if len(training) < 30 or len(validation) < 10 or any(
         not any(label == expected for _, label, _ in part)
         for part in (training, validation) for expected in (True, False)
@@ -103,7 +97,6 @@ def _rates(scored, threshold):
 
 
 def calibration_report(settings, root):
-    """Rescan frozen labels; keep current serving configuration completely untouched."""
     root = Path(root)
     report = {"available": False, "active": False, "active_threshold": None,
               "recommended_threshold": None, "generated_at": datetime.now(timezone.utc).isoformat(),
@@ -155,7 +148,6 @@ TREND_METRICS = ("recall_at_k", "mrr", "faithfulness", "refusal_accuracy")
 
 
 def trend_report(runs):
-    """Compute deltas only against a previous complete run of the same key."""
     groups = {}
     for run in sorted(runs, key=lambda r: r["id"]):
         metrics = run.get("metrics") or {}

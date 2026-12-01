@@ -1,4 +1,3 @@
-"""Flywheel normalization and review queue: captured provider output replay, no paid calls."""
 import json
 from collections import deque
 from datetime import UTC, datetime
@@ -37,7 +36,6 @@ from app.flywheel import (
 )
 from tests.fakes import fake_settings as config
 
-# Field names captured from pool 51/52/53/60; prose shortened, structure retained.
 CAPTURED_OUTPUTS = [
     {"standardized_faq": "旧猫抓板是否可以回收？", "answer_suggestion": "证据缺失，请人工补充。", "matched_review_id": None,
      "evidence_status": "missing", "manual_review_required": True},
@@ -79,7 +77,6 @@ def test_review_shows_gate_reason_as_sentence_not_json(stored, shown):
 
 
 class ReplayModel:
-    """Production Pydantic parser, deterministic provider text instead of inference."""
     max_retries = 0
 
     def __init__(self, question):
@@ -110,7 +107,6 @@ class ReplayModel:
 
 @pytest_asyncio.fixture
 async def normalization_batch(mysql_session):
-    """Scope every work/candidate query to disposable test rows, not user problems."""
     sessions = async_sessionmaker(mysql_session.bind, expire_on_commit=False)
     question = "test-output-contract-" + uuid4().hex
     async with sessions() as session, session.begin():
@@ -153,13 +149,12 @@ async def test_four_parse_failures_remain_unmatched_then_manual_rerun_merges(nor
     assert result["max_model_calls"] == 4
     assert [error["pool_id"] for error in result["errors"]] == ids
     assert {error["code"] for error in result["errors"]} == {"output_format_error"}
-    assert "standardized_faq" not in response.text  # no raw model payload in API errors
+    assert "standardized_faq" not in response.text
     async with sessions() as session:
         for pool_id in ids:
             assert (await session.get(LowConfidenceQuestion, pool_id)).matched_review_id is None
         assert await session.scalar(select(ReviewQueue).where(ReviewQueue.normalized_question == model.question)) is None
 
-    # Explicit second HTTP request, not an automatic retry or suppressed failure.
     result = (await client.post("/api/review/process")).json()
     assert result["processed"] == 4 and result["failed"] == 0 and result["errors"] == []
     assert model.calls == 8
@@ -191,7 +186,7 @@ async def test_schema_prompt_counts_towards_preflight_budget(normalization_batch
     flywheel.settings.model_context_window = flywheel.settings.model_max_output_tokens + 100
     result = (await client.post("/api/review/process")).json()
     assert result["failed"] == 4 and result["processed"] == 0
-    assert model.calls == 0  # oversized full input rejected before spending
+    assert model.calls == 0
 
 
 @pytest.mark.parametrize("status", ["驳回", "通过"])

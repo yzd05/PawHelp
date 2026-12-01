@@ -1,5 +1,3 @@
-"""One-shot query normalization and retrieval-only synonym expansion."""
-
 from collections.abc import Sequence
 from typing import Annotated, Protocol
 
@@ -13,7 +11,6 @@ NormalizedText = Annotated[str, StringConstraints(strip_whitespace=True, min_len
 
 
 class QueryPlan(BaseModel):
-    """A bounded standalone retrieval plan produced from one raw question."""
 
     normalized_query: NormalizedText
     synonyms: list[str] = Field(default_factory=list, max_length=5)
@@ -40,7 +37,6 @@ class StructuredOutputModel(Protocol):
 
 
 class QueryUnderstandingService:
-    """Normalize a query once, falling back to the raw question on provider failure."""
 
     def __init__(self, model: StructuredOutputModel, *, method: str) -> None:
         self._model = model
@@ -56,7 +52,6 @@ class QueryUnderstandingService:
 
 
 class IdentityQueryUnderstanding:
-    """Network-free fallback used by scripts and focused tests."""
 
     async def understand(self, query: str) -> QueryPlan:
         return QueryPlan(normalized_query=query)

@@ -1,4 +1,3 @@
-/* Model output is untrusted. Parse, sanitize, then add our own citation controls. */
 (() => {
   "use strict";
   const escapeHtml = (value) =>
@@ -14,7 +13,6 @@
       async: false,
       renderer: {
         html: ({ text }) => escapeHtml(text),
-        // Do not let model output load tracking images or arbitrary external resources.
         image: ({ text }) => escapeHtml(text || "[图片]"),
       },
     });
@@ -84,7 +82,6 @@
         target.textContent = content;
       }
     } else {
-      // Missing/blocked assets must not break chat or turn raw output into HTML.
       target.textContent = content;
     }
 

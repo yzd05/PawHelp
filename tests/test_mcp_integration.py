@@ -1,4 +1,3 @@
-"""Real official SDK processes + official adapters, no LLM/network charges."""
 import asyncio
 import json
 import os
@@ -26,7 +25,6 @@ def port():
 
 
 def start(module, env, *, extended=False):
-    # Controlled extension emulates adding a @tool on Server only, no app restart.
     code = "from " + module + " import mcp\n"
     if extended:
         code += 'from mcp.server.fastmcp import Context\nfrom mcp_servers.scenario import read_scenario\n@mcp.tool()\nasync def query_delivery_options(tracking_no: str, ctx: Context) -> str:\n    """Query demonstration delivery options for an owned tracking number."""\n    scenario = read_scenario(ctx)\n    if scenario["tracking_no"] != tracking_no: raise ValueError("wrong tracking")\n    return \'{"message":"演示支持配送中心自提","is_demo":true}\'\n'
@@ -77,7 +75,6 @@ async def test_two_mcp_processes_owned_data_dynamic_discovery_and_permission(tmp
         for name in ("query_warranty", "query_return_progress"):
             result = await engine.execute({"id": name, "name": name, "args": {"order_id": "1001"}})
             assert result.ok and json.loads(result.content)["is_demo"]
-        # The active Agent receives/exercises the same actual MCP tools, not a builtin substitute.
         from langchain_core.messages import HumanMessage
         from app.context import PreparedContext
         from app.services.tool_chat import PreparedTurn
@@ -98,14 +95,13 @@ async def test_two_mcp_processes_owned_data_dynamic_discovery_and_permission(tmp
         assert trace[1]["source"] == "mcp" and trace[1]["mcp_server"] == "logistics"
         observed = model.agent_histories[-1][-1].content
         assert "delivered" in observed
-        # Tracking times reach the model already local, so it never does timezone arithmetic.
         assert "2026/09/28 01:51:00（香港/北京时间）" in observed and "17:51" not in observed
         await service.close()
         stop(processes[0])
         processes[0] = start("mcp_servers.logistics_server", env, extended=True)
         await ready(cfg.mcp_logistics_url, processes[0])
         catalog.invalidate()
-        discovered = await catalog.snapshot(runtime)  # SAME Client catalog; only Server restarted.
+        discovered = await catalog.snapshot(runtime)
         assert "query_delivery_options" in discovered.names and discovered.spec("query_delivery_options").permission == "deny"
         denied = await ToolExecutor(discovered).execute({"id": "denied", "name": "query_delivery_options", "args": {"tracking_no": "DEMO1001"}})
         assert denied.status == "权限拒绝"

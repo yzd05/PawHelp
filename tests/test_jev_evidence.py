@@ -1,5 +1,3 @@
-"""Jev evidence judge: modes, fallbacks and calibration binding, with a fake System One client."""
-
 import asyncio
 import json
 from types import SimpleNamespace
@@ -110,7 +108,6 @@ async def test_mismatched_calibration_defers_to_the_llm(tmp_path, overrides, ser
 
 async def test_shadow_mode_keeps_the_llm_decision_and_runs_jev_concurrently(tmp_path):
     jev_started, llm_started = asyncio.Event(), asyncio.Event()
-    # Each side waits for the other to start: sequential calls would deadlock.
     jev = FakeJev(0.01, started=jev_started, release=llm_started)
     llm = FakeLlm(useful=True, started=llm_started, release=jev_started)
 
@@ -121,7 +118,7 @@ async def test_shadow_mode_keeps_the_llm_decision_and_runs_jev_concurrently(tmp_
 
 
 async def test_shadow_mode_does_not_wait_for_a_slower_jev(tmp_path):
-    jev = FakeJev(0.9, release=asyncio.Event())  # never released: Jev hangs
+    jev = FakeJev(0.9, release=asyncio.Event())
 
     decision = await asyncio.wait_for(routed(tmp_path, jev, FakeLlm(useful=False), mode="shadow").check("q", EVIDENCE), 1)
 
@@ -175,10 +172,8 @@ def test_offline_eval_picks_bounds_on_train_and_compares_with_the_llm_on_validat
     summary = summarize(cases, model="jev-1.14.0", dataset=dataset_stamp(cases, report))
 
     assert [c["case_id"] for c in cases if c["validation"]] == ["A5", "D5", "A10"]
-    # Train: negatives D1=0.3, D2=0.7 (prefiltered, still a negative); lowest positive 0.6.
     assert summary["upper"] == pytest.approx(0.7, abs=1e-5) and summary["lower"] == pytest.approx(0.6, abs=1e-5)
     gate = summary["validation"]["served_gate"]
-    # A5: Jev accepts what the LLM refused; D5: Jev refuses; A10 falls in the band, so the LLM decides.
     assert (gate["llm_false_refusals"], gate["policy_false_refusals"]) == (1, 0)
     assert (gate["llm_false_accepts"], gate["policy_false_accepts"]) == (0, 0)
     assert gate["jev_coverage"] == pytest.approx(2 / 3)
@@ -202,7 +197,6 @@ async def test_intent_eval_maps_jev_labels_and_picks_the_review_threshold_on_tra
         probabilities = {i: jev_p.get(i, 0.0) for i in ("物流", "售后", "其他")}
         return {"id": case_id, "split": split, "intents": intents, "llm": runs,
                 "jev": {"top": max(probabilities, key=probabilities.get), "probabilities": probabilities, "latency_ms": 5}}
-    # The LLM is equally sure when right and wrong; Jev's probability for its pick tells them apart.
     cases = [case("a", "train", ["物流"], [("物流", 0.9)], {"物流": 0.8}),
              case("b", "train", ["售后"], [("物流", 0.9)], {"物流": 0.2, "售后": 0.7}),
              case("c", "train", ["其他"], [("其他", 0.3)], {"其他": 0.9}),
@@ -213,8 +207,7 @@ async def test_intent_eval_maps_jev_labels_and_picks_the_review_threshold_on_tra
 
     rules = summary["validation"]["rules"]
     assert rules["current"] == {"score": "confidence", "threshold": 0.55, "served_wrong": 1, "clarified_clear": 0}
-    assert rules["jev_tuned"]["threshold"] == 0.8  # flags b, keeps a
+    assert rules["jev_tuned"]["threshold"] == 0.8
     assert (rules["jev_tuned"]["served_wrong"], rules["jev_tuned"]["clarified_clear"]) == (0, 1)
     assert summary["validation"]["auc"]["jev_p"]["auc"] == 1.0 and summary["validation"]["auc"]["confidence"]["auc"] == 0.0
-    # Catching the wrong answer cost a clarification on a clear question, so the rule is not strictly better.
     assert summary["passed"] is False

@@ -1,4 +1,3 @@
-# Render Free Tier Blueprint ($0/mo, no credit card required for native Python Web Service).
 services:
   - type: web
     name: pawhelp

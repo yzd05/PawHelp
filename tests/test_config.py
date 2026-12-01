@@ -5,7 +5,6 @@ from tests.fakes import fake_settings
 
 
 def test_settings_repr_hides_api_key_and_database_password() -> None:
-    """Catch credentials being rendered in operational logs or errors."""
 
     settings = fake_settings(
         openai_api_key="super-secret",

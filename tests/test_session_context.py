@@ -1,4 +1,3 @@
-"""Layered session context, summaries, checkpoints and history; no paid calls."""
 import asyncio
 import json
 from uuid import uuid4
@@ -136,7 +135,6 @@ async def test_async_summary_cascade_failure_and_immutable_segments(context_sess
     assert view.layer1_from > 0 and view.layer2_tokens > memory.budget.layer2
     memory.schedule(conversation.id, user, view)
     await asyncio.wait_for(model.summary_started.wait(), 2)
-    # Caller proceeds while inference is deliberately blocked.
     async with sessions() as session:
         fresh = await session.get(Conversation, conversation.id)
         assert fresh.summary_upto_msg_id is None
@@ -149,7 +147,6 @@ async def test_async_summary_cascade_failure_and_immutable_segments(context_sess
     assert len(segments) == 1 and segments[0].content.startswith("用户询问订单1001")
     assert fresh.summary_upto_msg_id == segments[0].upto_msg_id
     first = segments[0].content
-    # A failed subsequent task cannot alter committed coverage or the first segment.
     model.fail_summary = True
     async with sessions() as session, session.begin():
         repository = MessageRepository(session)
@@ -168,7 +165,6 @@ async def test_async_summary_cascade_failure_and_immutable_segments(context_sess
     model.fail_summary = False
     memory.schedule(conversation.id, user, view2)
     await asyncio.gather(*list(memory.tasks.values()))
-    # Stale competing work cannot insert a duplicate or move an already advanced anchor.
     await memory._summarize(conversation.id, user, view2)
     async with sessions() as session:
         all_segments = list(await session.scalars(select(ConversationSummary).where(ConversationSummary.conversation_id == conversation.id).order_by(ConversationSummary.seq)))
@@ -180,7 +176,6 @@ async def test_async_summary_cascade_failure_and_immutable_segments(context_sess
 
 @pytest.mark.asyncio
 async def test_mysql_summary_and_new_tool_trace_persistence(mysql_session):
-    """Live MySQL acceptance after 0007 migration; test rows roll back."""
     user = str(uuid4())
     conversation = await ConversationRepository(mysql_session).create(user)
     row = await MessageRepository(mysql_session).add_user(conversation.id, "订单1001查询")
@@ -262,16 +257,13 @@ async def test_sidebar_title_is_generated_once_and_falls_back_to_first_question(
         await asyncio.gather(*list(service._titles.tasks.values()))
         return turn.conversation_id
 
-    # A greeting waits for the first real question, which the model compresses once.
     titled = await chat("你好")
     assert model.title_calls == 0
     await chat("我家猫换了新买的猫粮以后一直软便，需要换回原来的吗", titled)
     await chat("另外狗粮有没有小颗粒的款式可以推荐一下", titled)
     assert model.title_calls == 1
-    # A short question is its own title without a model call.
     short = await chat("猫砂怎么选？")
     assert model.title_calls == 1
-    # A model failure leaves the first question in place.
     model.title_error = TimeoutError()
     failed = await chat("订单1001买的猫抓板到了但是少了一个配件怎么办")
 
@@ -296,7 +288,7 @@ async def test_same_session_serialization_and_summary_reference(context_sessions
     assert first_event.name == "conversation"
     competing = asyncio.create_task(service.prepare_turn(ChatRequest(user_id=user, conversation_id=first.conversation_id, message="最开始那个订单")))
     await asyncio.sleep(0)
-    assert not competing.done()  # Active stream holds conversation lock; no user row interleaves.
+    assert not competing.done()
     remaining = [event async for event in stream]
     assert remaining[-1].name == "done"
     second = await asyncio.wait_for(competing, 2)
@@ -304,7 +296,6 @@ async def test_same_session_serialization_and_summary_reference(context_sessions
         conversation = await session.get(Conversation, first.conversation_id)
         rows = await MessageRepository(session).list_ordered(first.conversation_id)
         assert [row.role for row in rows] == ["user", "assistant", "user"]
-        # A committed early summary can resolve an identifier after raw history is covered.
         conversation.summary = "第1段：用户询问订单1001的物流，并想申请退款，尚未解决。"
         conversation.summary_upto_msg_id = rows[1].id
         conversation.layer1_from_msg_id = rows[1].id
@@ -365,7 +356,6 @@ def test_unknown_window_requires_explicit_configuration(caplog):
 
 @pytest.mark.asyncio
 async def test_24_agent_turns_mysql_and_sqlite_checkpoint_restart(mysql_session, tmp_path, caplog):
-    """Real storage + fake inference. Only generated owned rows are cleaned up."""
     from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
     from sqlalchemy import delete
     from sqlalchemy.ext.asyncio import async_sessionmaker
@@ -420,7 +410,6 @@ async def test_24_agent_turns_mysql_and_sqlite_checkpoint_restart(mysql_session,
             for ctx in model.histories:
                 assert {call["id"] for m in ctx if isinstance(m, AIMessage) for call in m.tool_calls} == {m.tool_call_id for m in ctx if isinstance(m, ToolMessage)}
             await service.close()
-        # Restart the saver and workflow, retaining DB raw history and the tool observations.
         async with AsyncSqliteSaver.from_conn_string(checkpoint_path) as saver:
             service = WorkflowChatService(catalog=TestToolCatalog(), settings=cfg, model=model, session_factory=sessions, checkpointer=saver, order_data=FakeOrderData())
             turn = await service.prepare_turn(ChatRequest(user_id=user, conversation_id=cid, message="再查订单1001和物流"))
@@ -438,7 +427,6 @@ async def test_24_agent_turns_mysql_and_sqlite_checkpoint_restart(mysql_session,
     finally:
         if cid is not None:
             async with sessions() as session, session.begin():
-                # Exact test conversation AND owner, not a broad user-data cleanup.
                 await ConversationRepository(session).get_owned(cid, user)
                 from app.database.models import ToolAuditLog
                 await session.execute(delete(ToolAuditLog).where(ToolAuditLog.conversation_id == cid))

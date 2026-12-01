@@ -1,9 +1,3 @@
-"""Create explicit refund applications and bind offers to one demo order.
-
-Revision ID: 0005_refund_requests
-Revises: 0004_workflow_suggested_actions
-"""
-
 from collections.abc import Sequence
 
 from alembic import op

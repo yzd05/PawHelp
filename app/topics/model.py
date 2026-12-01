@@ -1,4 +1,3 @@
-"""Model loaded only by the independent offline classifier process."""
 import json
 from pathlib import Path
 from threading import Lock

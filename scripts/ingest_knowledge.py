@@ -1,5 +1,3 @@
-"""Import Markdown sources into authoritative pending knowledge chunks."""
-
 import argparse
 import asyncio
 from pathlib import Path

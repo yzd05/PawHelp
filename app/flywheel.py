@@ -1,5 +1,3 @@
-"""Problem ingestion, exact-turn feedback, atomic dedup and recoverable publication."""
-
 import asyncio
 import hashlib
 import inspect
@@ -77,7 +75,6 @@ class NormalizedGap(BaseModel):
 
 
 def normalization_prompt():
-    """JSON mode validates after generation, so the model must see the schema."""
     example = NormalizedGap(normalized_question="旧猫抓板是否可以回收？",
                             ai_suggested_answer="现有证据没有回收政策，请审核人核实补充。")
     return (
@@ -95,7 +92,6 @@ def normalization_prompt():
 
 
 def processing_failure(pool_id, error):
-    # Do not expose provider bodies, model output, credentials or DB errors to the page.
     if isinstance(error, (OutputParserException, ValidationError)):
         code, message = "output_format_error", "模型输出格式不符合约定（字段缺失、类型或长度不符），未入队。"
     else:
@@ -104,7 +100,6 @@ def processing_failure(pool_id, error):
 
 
 def readable_reason(reason):
-    # The retrieval gate stores its confidence dict as JSON; reviewers need the sentence and the score.
     try:
         data = json.loads(reason)
     except (TypeError, ValueError):
@@ -148,7 +143,6 @@ def _dice_similarity(left: set[str], right: set[str]) -> float:
 
 
 def question_similarity(raw_question: str, candidate_question: str) -> float:
-    """Normalized lexical overlap across CJK n-grams, SKU/model tokens and substrings."""
 
     q_clean, q_uni, q_bi, q_tok = _normalized_features(raw_question)
     c_clean, c_uni, c_bi, c_tok = _normalized_features(candidate_question)
@@ -170,7 +164,6 @@ def select_candidate_window(
     candidates: Sequence[ReviewQueue],
     limit: int,
 ) -> list[ReviewQueue]:
-    """Select at most ``limit`` closest candidates when ReviewQueue outgrows the prompt budget."""
 
     if len(candidates) <= limit:
         return list(candidates)
@@ -288,7 +281,6 @@ class Flywheel:
                 else None
             )
             if question is None:
-                # Legacy messages: exact preceding user record, never the latest question.
                 question = await session.scalar(
                     select(Message)
                     .where(
@@ -463,7 +455,6 @@ class Flywheel:
                             hook_result = self.before_commit(session, row, matched)
                             if inspect.isawaitable(hook_result):
                                 await hook_result
-                    # begin() commits on exit; a failed commit must not report success.
                     counts["processed"] += 1
                     counts[outcome] += 1
                 except Exception as error:
@@ -600,7 +591,6 @@ class Flywheel:
                     .limit(1)
                 )
             if can_reapprove and not exact and self.knowledge is not None:
-                # Raises before the review is marked approved, so the operator can revise the answer.
                 await self.knowledge.assert_consistent(row.normalized_question, cleaned_answer)
         async with self.sessions() as session, session.begin():
             row = await session.scalar(select(ReviewQueue).where(ReviewQueue.id == review_id).with_for_update())

@@ -1,4 +1,3 @@
-"""Explicit current-turn order binding, driven through real graph events."""
 import json
 
 import pytest
@@ -76,7 +75,7 @@ async def test_after_sales_explicit_inverse_order_retrieves_without_reselection(
     assert events[-1].name=="done" and search.calls
     assert not any(e.name=="order_selection" for e in events)
     assert events[-1].data["tool_trace"][0]["name"]=="query_order"
-    assert model.agent_calls==0  # Weak evidence must not start a write-capable agent.
+    assert model.agent_calls==0
 
 
 @pytest.mark.parametrize("orders", ["1001订单和1002订单", "订单1001和1002", "1001和1002订单"])

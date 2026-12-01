@@ -1,5 +1,3 @@
-"""Milvus collection adapter for stable knowledge vectors."""
-
 import asyncio
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -49,14 +47,12 @@ def _check_utf8_limit(field: str, value: str, max_bytes: int) -> None:
 
 
 async def milvus_call(fn: Callable[_P, _T], *args: _P.args, **kwargs: _P.kwargs) -> _T:
-    """Keep the shared synchronous client on one worker across async requests."""
 
     loop = asyncio.get_running_loop()
     return await loop.run_in_executor(_MILVUS_EXECUTOR, partial(fn, *args, **kwargs))
 
 
 class MilvusKnowledgeStore:
-    """Own the minimal Milvus schema and application-provided string IDs."""
 
     def __init__(
         self, uri: str, collection_name: str = "knowledge_hybrid", *, token: str = ""
@@ -69,7 +65,6 @@ class MilvusKnowledgeStore:
 
     @classmethod
     def from_settings(cls, settings: object) -> "MilvusKnowledgeStore":
-        """Build the store from Settings; a token is only needed for managed Milvus (Zilliz Cloud)."""
 
         secret = getattr(settings, "milvus_token", None)
         token = secret.get_secret_value() if hasattr(secret, "get_secret_value") else str(secret or "")
@@ -144,11 +139,6 @@ class MilvusKnowledgeStore:
         return mismatches
 
     def count_entities(self) -> int:
-        """Count live entities for dual-write diagnostics.
-
-        Collection statistics keep counting deleted rows until compaction, so a
-        Markdown re-sync would report a false mismatch; count(*) does not.
-        """
 
         if not self.client.has_collection(collection_name=self._collection_name):
             return 0
@@ -162,7 +152,6 @@ class MilvusKnowledgeStore:
         return int(rows[0]["count(*)"])
 
     def existing_ids(self, ids: Sequence[str]) -> set[str]:
-        """Return the requested primary keys that are actually present."""
 
         if not ids or not self.client.has_collection(
             collection_name=self._collection_name
@@ -181,7 +170,6 @@ class MilvusKnowledgeStore:
         return existing
 
     def list_all_ids(self, *, batch_size: int = 1000) -> set[str]:
-        """Return all live primary keys in Milvus for orphan reconciliation."""
 
         if not self.client.has_collection(collection_name=self._collection_name):
             return set()
@@ -360,12 +348,9 @@ class MilvusKnowledgeStore:
             collection_name=self._collection_name,
             data=payload,
         )
-        # The caller marks these rows done in MySQL as soon as this method
-        # returns. Flush first so a committed done row is searchable in Milvus.
         self.client.flush(collection_name=self._collection_name)
 
     def delete(self, ids: Sequence[str]) -> None:
-        """Delete exact stable primary keys and flush so reads see deletions immediately."""
 
         if not ids or not self.client.has_collection(collection_name=self._collection_name):
             return

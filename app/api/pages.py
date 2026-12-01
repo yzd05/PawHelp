@@ -1,5 +1,3 @@
-"""Customer and operator page entry points, served by the same application."""
-
 import asyncio
 import json
 from pathlib import Path
@@ -22,7 +20,6 @@ NO_MIGRATION_POLICY: dict[str, object] = {"needed": False, "id": None, "rules": 
 
 
 def _read_migration_policy(path: Path) -> dict[str, object]:
-    """Read and validate local storage migration rules off the event loop."""
 
     if path.stat().st_size > 4096:
         raise ValueError("policy too large")
@@ -54,7 +51,6 @@ def page_router(runtime_root: Path | None = None) -> APIRouter:
 
     @router.get("/v1/client-storage-migration", include_in_schema=False)
     async def client_storage_migration(request: Request) -> JSONResponse:
-        """One-release local migration policy, never browser values or credentials."""
 
         path = base_root / ".runtime" / "client-storage-migration.json"
         if not await asyncio.to_thread(path.exists):
@@ -77,7 +73,6 @@ def page_router(runtime_root: Path | None = None) -> APIRouter:
 
     @router.get("/", include_in_schema=False, response_class=FileResponse)
     async def chat_page() -> FileResponse:
-        """Serve the browser chat client with bundled Markdown assets."""
 
         return FileResponse(
             CHAT_PAGE_PATH,
@@ -87,7 +82,6 @@ def page_router(runtime_root: Path | None = None) -> APIRouter:
 
     @router.get("/kb", include_in_schema=False, response_class=FileResponse)
     async def knowledge_page() -> FileResponse:
-        """Serve the local knowledge console."""
 
         return FileResponse(
             KNOWLEDGE_PAGE_PATH,

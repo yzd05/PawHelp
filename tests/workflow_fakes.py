@@ -1,10 +1,3 @@
-"""Network-free model, search and service doubles for workflow tests.
-
-Each double scripts only the customer-understanding decisions a test cares
-about; knowledge-pipeline helpers (question split, evidence sufficiency) get
-neutral defaults so tests do not break when those stages are added or tuned.
-"""
-
 from random import Random
 
 from langchain_core.messages import AIMessageChunk, HumanMessage, SystemMessage
@@ -28,7 +21,6 @@ def tool_call(name: str, args: str, call_id: str) -> AIMessageChunk:
 
 
 def pipeline_default(schema_name: str, messages):
-    """Neutral answers for knowledge-pipeline and background schemas; None for everything else."""
 
     if schema_name == "KnowledgeSubquestions":
         return {"queries": [str(messages[-1].content)]}
@@ -40,7 +32,6 @@ def pipeline_default(schema_name: str, messages):
 
 
 class LabelledModel:
-    """Classifies every turn as one fixed intent and streams scripted agent outputs."""
 
     def __init__(self, intent: str, outputs=(), decision=None) -> None:
         self.intent = intent
@@ -85,7 +76,6 @@ class LabelledModel:
 
 
 class ScriptedUnderstandingModel(LabelledModel):
-    """Returns a scripted sequence of intent decisions and an optional rewrite."""
 
     def __init__(self, decisions, outputs=(), resolution=None):
         super().__init__("其他", outputs)
@@ -114,7 +104,6 @@ class ScriptedUnderstandingModel(LabelledModel):
 
 
 class KeywordModel:
-    """Routes by keywords in the question, like a small but plausible classifier."""
 
     def __init__(self):
         self.structured: list[tuple[str, str]] = []
@@ -159,7 +148,6 @@ class KeywordModel:
 
 
 class LabelledSearch:
-    """Returns one return-policy chunk, or nothing when not confident."""
 
     def __init__(self, confident: bool = True) -> None:
         self.confident = confident
@@ -182,7 +170,6 @@ class LabelledSearch:
 
 
 class InMemoryWorkflow(WorkflowChatService):
-    """The real workflow graph with persistence replaced by in-memory lists."""
 
     def __init__(self, model, search):
         settings = Settings(

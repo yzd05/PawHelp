@@ -1,5 +1,3 @@
-"""LangChain model construction with Google AI Studio OpenAI-endpoint compatibility."""
-
 import logging
 import re
 from typing import Any
@@ -22,7 +20,6 @@ _UNAVAILABLE_GEMINI_MODELS: set[str] = set()
 
 
 def normalize_openai_base_url(raw_url: str) -> str:
-    """Normalize provider base URLs, expanding bare Google AI Studio hosts automatically."""
 
     cleaned = str(raw_url).strip().rstrip("/")
     parsed = urlsplit(cleaned)
@@ -104,7 +101,6 @@ _ALLOWED_GEMINI_SCHEMA_KEYS = frozenset(
 
 
 def _sanitize_gemini_schema(schema: dict[str, Any]) -> dict[str, Any]:
-    """Flatten Pydantic JSON Schema to the OpenAPI 3.0 subset accepted by Gemini function declarations."""
 
     defs: dict[str, dict[str, Any]] = {}
     for defs_key in ("$defs", "definitions"):
@@ -169,7 +165,6 @@ def _sanitize_gemini_schema(schema: dict[str, Any]) -> dict[str, Any]:
 
 
 class _CompatibleChatOpenAI(ChatOpenAI):
-    """Adapt OpenAI structured-output and tool-calling payloads for Gemini endpoints."""
 
     def with_structured_output(
         self,
@@ -185,7 +180,7 @@ class _CompatibleChatOpenAI(ChatOpenAI):
             effective_method = "function_calling"
         return super().with_structured_output(
             schema,
-            method=effective_method,  # type: ignore[arg-type]
+            method=effective_method,
             **kwargs,
         )
 
@@ -359,7 +354,6 @@ def create_chat_model(
     model_name: str | None = None,
     timeout: float | None = None,
 ) -> ChatOpenAI:
-    """Create an OpenAI-compatible chat model with explicit streaming behavior."""
 
     resolved_model = model_name or settings.openai_model
     resolved_base_url = normalize_openai_base_url(str(settings.chat_base_url))
@@ -381,7 +375,6 @@ def create_fast_chat_model(
     max_retries: int = 1,
     timeout: float | None = None,
 ) -> ChatOpenAI:
-    """Create a non-streaming client for lightweight structured classification/rewrites."""
 
     fast_timeout = getattr(settings, "fast_model_timeout_seconds", 15.0) if timeout is None else timeout
     return create_chat_model(

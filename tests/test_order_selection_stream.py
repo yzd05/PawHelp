@@ -1,5 +1,3 @@
-"""Exercise order interruption, resumption, and stream race error handling over SSE."""
-
 from dataclasses import replace
 import json
 
@@ -113,7 +111,7 @@ async def test_select_order_stream_converts_race_errors_to_sse_error_events(
 
     async def failing_resume(user_id, conversation_id, order_id, message_id):
         raise raised
-        yield  # pragma: no cover
+        yield
 
     monkeypatch.setattr(ConversationRepository, "get_owned", get_owned)
     monkeypatch.setattr(service, "pending_order", fake_pending)

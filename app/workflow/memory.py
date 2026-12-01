@@ -1,9 +1,3 @@
-"""Conversation-scoped context: immutable full history, independent three-layer views.
-
-All estimates use the same chars-per-token divisor. They are conservative local
-estimates, not provider billing usage. Summary inference is never awaited by a turn.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -107,7 +101,6 @@ _CHINESE_NUMERAL_SPAN = re.compile(r"[零〇一壹二贰两三叁四肆五伍六
 
 
 def resolve_model_context_window(model_name: str) -> int | None:
-    """Return a known context window for mainstream models, or None for unknown custom/fake names."""
 
     cleaned = model_name.strip().lower()
     if not cleaned:
@@ -144,7 +137,6 @@ def _parse_chinese_section(section: str) -> int | None:
 
 
 def _chinese_numerals_to_strings(text: str) -> set[str]:
-    """Extract 4–20 digit equivalents of Chinese numerals (e.g. '两千' -> '2000', '一零零一' -> '1001')."""
 
     derived: set[str] = set()
     for match in _CHINESE_NUMERAL_SPAN.finditer(text):
@@ -154,7 +146,6 @@ def _chinese_numerals_to_strings(text: str) -> set[str]:
             if 4 <= len(digits) <= 20:
                 derived.add(digits)
             continue
-        # Handle colloquial shorthand such as '两千五' (=2500) or '一万二' (=12000).
         shorthand_value: int | None = None
         if len(token) >= 3 and token[-1] in _CHINESE_DIGITS:
             prev = token[-2]
@@ -218,7 +209,6 @@ class HistoryView:
 
 
 class ConversationMemory:
-    """One interface for budget/layer rendering, durable anchors, and bounded async summaries."""
 
     def __init__(
         self,
@@ -257,7 +247,6 @@ class ConversationMemory:
             + settings.model_max_output_tokens
             + settings.context_safety_tokens
         )
-        # Original user text AND resolved standalone query appear in the actual request.
         peak = 2 * settings.max_user_input_tokens + settings.max_agent_steps * (settings.tool_result_max_tokens + 500)
         steady = (
             settings.max_user_input_tokens
@@ -283,7 +272,6 @@ class ConversationMemory:
         return int(count_tokens_approximately(list(messages), chars_per_token=self.settings.context_chars_per_token))
 
     def validate_budget(self) -> None:
-        """Raise ContextBudgetExceeded with clear configuration guidance if the context window is unusable."""
 
         minimum_required = self.budget.fixed + self.budget.peak + self.budget.steady
         if not self.settings.model_context_window and not self.window_known:
@@ -305,7 +293,6 @@ class ConversationMemory:
         )
 
     def for_tools(self, tools: Sequence[Any]) -> "ConversationMemory":
-        """Per-turn budget snapshot; never mutate another conversation's budget or re-log startup checks."""
 
         from langchain_core.utils.function_calling import convert_to_openai_tool
 
@@ -343,7 +330,6 @@ class ConversationMemory:
     def tool_observation(self, content: str) -> str:
         if self.count([ToolMessage(content=content, tool_call_id="budget")]) <= self.settings.tool_result_max_tokens:
             return content
-        # Never truncate JSON bytes. Preserve operational keys for subsequent tools.
         try:
             obj = json.loads(content)
         except ValueError:
@@ -388,7 +374,6 @@ class ConversationMemory:
             owner = int(message.additional_kwargs.get("turn_message_id", latest))
             if owner in by_anchor:
                 by_anchor[owner].append(message)
-        # Current turn is separate; unfinished earlier turns remain raw but can be degraded.
         return [group for group in groups if group[0] != current_id]
 
     async def prepare(
@@ -430,7 +415,6 @@ class ConversationMemory:
         raw_recent = [m for anchor, msgs in groups if anchor > cutoff for m in msgs]
         rendered_middle = self.compress(middle)
         layer2_tokens = self.count(rendered_middle) if rendered_middle else 0
-        # While a summary is pending, fit complete recent turns; raw data remains intact.
         rendered_middle = trim_messages(
             rendered_middle,
             max_tokens=self.budget.layer2,
@@ -440,7 +424,6 @@ class ConversationMemory:
             end_on=("human", "ai", "tool"),
             allow_partial=False,
         )
-        # trim_messages may cut inside a tool batch: keep only complete conversation groups.
         safe_middle = []
         for _, group in self.groups(rendered_middle, -1):
             calls = {call["id"] for m in group if isinstance(m, AIMessage) for call in m.tool_calls}
@@ -519,13 +502,11 @@ class ConversationMemory:
         )
 
     def is_summarizing(self, conversation_id: int) -> bool:
-        """Inspect background work without waiting on inference or a database lock."""
 
         task = self.tasks.get(conversation_id)
         return task is not None and not task.done()
 
     def summary_messages(self, view: HistoryView, batch: Sequence[BaseMessage]) -> list[BaseMessage]:
-        # Do not summarize a prefix-truncated assistant reply: original facts are needed.
         new_batch = []
         for message in batch:
             item = message.model_copy(deep=True)
@@ -547,9 +528,7 @@ class ConversationMemory:
         failure_key = (conversation_id, view.summary_upto)
         logger.info("summary start conversation=%s from=%s upto=%s", conversation_id, view.summary_upto, view.layer1_from)
         try:
-            # Old summaries are BACKGROUND ONLY, not merged with the new segment.
             messages = self.summary_messages(view, view.layer2_raw)
-            # A very large interval is split into bounded, append-only segments, never silently chopped.
             if self.count(messages) > self.budget.request:
                 logger.warning("summary skip conversation=%s reason=batch_exceeds_window", conversation_id)
                 return
@@ -576,7 +555,6 @@ class ConversationMemory:
             content = SummaryResult.model_validate(raw).content.strip()
             if len(content) > self.settings.context_summary_max_chars:
                 raise ValueError("summary too long; boundary not advanced")
-            # Reject new concrete identifiers not present in new material or contextual background.
             source = str(messages[-1].content)
             content_numbers = set(re.findall(r"\d{4,20}", unicodedata.normalize("NFKC", content)))
             if not content_numbers.issubset(_allowed_summary_numbers(source)):
@@ -624,7 +602,6 @@ class ConversationMemory:
                         .order_by(ConversationSummary.seq)
                     )
                 )
-                # Keep an oldest + newest bounded projection; never rewrite original segments.
                 projection = "\n".join(f"第{s.seq}段：{s.content}" for s in segments if s.content)
                 if self.count([HumanMessage(content=projection)]) > self.settings.context_summary_max_tokens:
                     nonempty = [segment for segment in segments if segment.content]
@@ -670,5 +647,4 @@ class ConversationMemory:
             await asyncio.gather(*tasks, return_exceptions=True)
 
 
-# Backward-compatible alias for existing imports.
 SessionMemory = ConversationMemory

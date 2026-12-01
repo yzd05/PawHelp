@@ -1,4 +1,3 @@
-"""Dashboard seams with isolated SQL and frozen synthetic labels; no paid calls."""
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
@@ -143,8 +142,6 @@ def test_offline_scan_uses_bound_snapshots_and_never_publishes(calibration_files
     before=path.read_bytes()
     report=calibration_report(settings,root)
     assert report["available"], report["message"]
-    # The historical v2 report remains usable even with the committed v1 gate;
-    # only the running gate determines whether its threshold is actually active.
     assert report["active_threshold"] == (.3 if report["active"] else None)
     assert report["training_size"] == 40 and report["validation_size"] == 20
     assert report["validation_at_recommended"]["irrelevant_pass_rate"] == 0

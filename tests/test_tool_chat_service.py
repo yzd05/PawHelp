@@ -1,5 +1,3 @@
-"""Core chat orchestration through the production WorkflowChatService seam."""
-
 from uuid import uuid4
 
 import pytest
@@ -202,7 +200,7 @@ async def test_model_failure_returns_a_safe_error_without_closing_conversation(
     class FailingAgentModel(LabelledModel):
         async def astream(self, messages):
             raise RuntimeError("secret")
-            yield  # pragma: no cover
+            yield
 
     model = FailingAgentModel("订单")
     service = WorkflowChatService(

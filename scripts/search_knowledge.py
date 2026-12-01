@@ -1,5 +1,3 @@
-"""Run one knowledge query through the configured retrieval backend, Milvus, and MySQL."""
-
 import argparse
 import asyncio
 import json

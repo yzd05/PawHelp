@@ -1,11 +1,3 @@
-"""Retrieval model backends: local BGE weights or the same BGE models behind an HTTP API.
-
-The API backend exists for hosts without a GPU. It calls OpenAI-compatible ``/embeddings``
-and a ``/rerank`` endpoint (SiliconFlow-style) serving the same official BAAI weights.
-Scores from a different runtime are not assumed identical: selecting this backend changes
-the scoring fingerprint, so the evidence gate needs its own calibration file.
-"""
-
 from collections.abc import Callable, Sequence
 import math
 import time
@@ -22,7 +14,7 @@ _RETRYABLE_STATUS = frozenset({408, 409, 425, 429, 500, 502, 503, 504})
 
 
 class RetrievalApiError(RuntimeError):
-    """The remote retrieval model call failed after retries."""
+    pass
 
 
 class _ApiClient:
@@ -67,7 +59,6 @@ class _ApiClient:
 
 
 class ApiBgeM3Embedder:
-    """Same interface as BgeM3Embedder, computed by a hosted BGE-M3 endpoint."""
 
     def __init__(self, model_name: str, client: _ApiClient, *, batch_size: int = 16) -> None:
         self._model_name = model_name
@@ -99,7 +90,6 @@ class ApiBgeM3Embedder:
 
 
 class ApiBgeReranker:
-    """Same interface as BgeReranker, scored by a hosted bge-reranker-v2-m3 endpoint."""
 
     def __init__(self, model_name: str, client: _ApiClient, *, scores_are_logits: bool = False) -> None:
         self._model_name = model_name
@@ -128,7 +118,7 @@ class ApiBgeReranker:
                 scores[index] = 1.0 / (1.0 + math.exp(-raw)) if self._scores_are_logits else raw
         if any(score is None for score in scores):
             raise RetrievalApiError("rerank API did not score every document")
-        return [float(score) for score in scores]  # type: ignore[arg-type]
+        return [float(score) for score in scores]
 
     def rerank(
         self, query: str, chunks: Sequence[KnowledgeChunk], *, limit: int

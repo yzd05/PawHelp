@@ -1,4 +1,3 @@
-"""Independent classifier: bind 127.0.0.1:8110; no realtime chat coupling."""
 from contextlib import asynccontextmanager
 import os
 from pathlib import Path

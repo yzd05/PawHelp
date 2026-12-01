@@ -1,7 +1,8 @@
-"""Offline source checks without importing the app, reading secrets or using GPUs."""
 import ast
+import io
 import json
 from pathlib import Path
+import tokenize
 import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -15,7 +16,12 @@ def main():
     count = 0
     for directory in ("app", "mcp_servers", "scripts", "alembic", "tests"):
         for path in (ROOT / directory).rglob("*.py"):
-            ast.parse(path.read_text(encoding="utf-8-sig"), filename=str(path.relative_to(ROOT)))
+            source = path.read_text(encoding="utf-8-sig")
+            rel = str(path.relative_to(ROOT))
+            ast.parse(source, filename=rel)
+            for tok in tokenize.generate_tokens(io.StringIO(source).readline):
+                if tok.type == tokenize.COMMENT:
+                    raise ValueError(f"Code comment forbidden at {rel}:{tok.start[0]} — remove comments and express intent in code")
             count += 1
     for path in (ROOT / "config").glob("*.json"):
         json.loads(path.read_text(encoding="utf-8-sig"))

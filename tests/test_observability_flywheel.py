@@ -1,5 +1,3 @@
-"""Observability and knowledge-flywheel contracts. Real MySQL, offline models."""
-
 import json
 from types import SimpleNamespace
 from uuid import uuid4
@@ -126,7 +124,6 @@ async def test_dedup_atomic_mapping_approve_sync_failure_retry(mysql_session):
     sessions = async_sessionmaker(mysql_session.bind, expire_on_commit=False)
     publication = Publishing(sessions)
     model = GapModel()
-    # Constrain this test's batch to its own raw rows, so existing user problems are untouched.
     async with sessions() as session, session.begin():
         a = LowConfidenceQuestion(raw_question="test-" + uuid4().hex, source="self_check")
         b = LowConfidenceQuestion(raw_question="test-" + uuid4().hex, source="user_feedback")
@@ -319,7 +316,6 @@ def test_calibration_holdout_and_version_guard(tmp_path):
     gate = EvidenceGate(settings, corpus)
     assert gate.check(rows[1]["evidence"], legacy_confident=False).accepted
     assert not gate.check(rows[0]["evidence"], legacy_confident=True).accepted
-    # Retrieval parameters that shift prefilter scores retire calibration, while switching chat models keeps it active.
     for key, value in (
         ("reranker_model", "changed"),
         ("rerank_limit", settings.rerank_limit + 1),

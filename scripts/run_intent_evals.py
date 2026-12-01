@@ -1,12 +1,3 @@
-"""Run the labelled intent set through the live classifier and deterministic router.
-
-Each case checks the structured decision (intent, task_kind, requested_lookups)
-and where the customer ends up (route, whether an order card is shown). Every
-case runs several times because a single pass cannot show instability.
-
-    uv run python -m scripts.run_intent_evals [--runs 3]
-"""
-
 import argparse
 import asyncio
 from collections import Counter
@@ -19,9 +10,9 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from app.config import get_settings  # noqa: E402
-from app.llm import create_chat_model  # noqa: E402
-from app.workflow.understanding import IntentDecision, ResolvedQuestion, RoutePlan, classify_intent, plan_route  # noqa: E402
+from app.config import get_settings
+from app.llm import create_chat_model
+from app.workflow.understanding import IntentDecision, ResolvedQuestion, RoutePlan, classify_intent, plan_route
 
 CASES_PATH = ROOT / "evals" / "intent_cases.jsonl"
 
@@ -31,7 +22,6 @@ def load_cases(path: Path = CASES_PATH) -> list[dict[str, Any]]:
 
 
 def mismatches(case: dict[str, Any], decision: IntentDecision, plan: RoutePlan) -> list[str]:
-    """Labelled fields the decision or route got wrong; empty means the case passed."""
     wrong = []
     if decision.intent not in case["intents"]:
         wrong.append(f"intent={decision.intent}")
@@ -64,7 +54,7 @@ async def main() -> int:
         async with gate:
             try:
                 decision = await classify_intent(model, method, case["question"], [])
-            except Exception as error:  # one bad call is a failed run, not a crashed report
+            except Exception as error:
                 return [f"error={type(error).__name__}"]
         return mismatches(case, decision, plan_route(decision, ResolvedQuestion(question=case["question"])))
 

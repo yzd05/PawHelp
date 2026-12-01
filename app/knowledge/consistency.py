@@ -1,5 +1,3 @@
-"""Write-time check of a new knowledge entry against the existing knowledge."""
-
 import asyncio
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -62,7 +60,6 @@ class ConsistencyResult:
 
 
 class KnowledgeConsistencyChecker:
-    """Retrieve the closest existing entries locally, then ask the model once."""
 
     def __init__(self, search, model, *, method: str, limit: int = 5) -> None:
         self._search, self._model, self._method, self._limit = search, model, method, limit

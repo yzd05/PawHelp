@@ -1,5 +1,3 @@
-"""Persist owned demo orders and logistics; preserve legacy refund records."""
-
 from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.dialects import mysql
@@ -45,7 +43,6 @@ def upgrade() -> None:
         sa.Column("description", mysql.VARCHAR(300), nullable=False),
         sa.ForeignKeyConstraint(["tracking_no"], ["shipments.tracking_no"]),
     )
-    # Existing applications remain valid with NULL; all new submissions fill this owner.
     op.add_column("refund_requests", sa.Column("order_user_id", mysql.VARCHAR(64), nullable=True))
     op.create_foreign_key("fk_refund_order", "refund_requests", "orders", ["order_user_id", "order_id"], ["user_id", "order_id"])
 

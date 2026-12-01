@@ -1,4 +1,3 @@
-"""Conservative lexical near-duplicate isolation before splitting, not relabelling."""
 import argparse
 from collections import defaultdict
 from difflib import SequenceMatcher
@@ -8,7 +7,6 @@ from app.topics.data import digest, read_jsonl, text_key, write_json, write_json
 
 
 def near_key(text):
-    # Group-only canonical spelling; preserve original training text and labels.
     return text_key(text).replace('优惠卷','优惠券').replace('优会券','优惠券')
 
 
@@ -42,7 +40,6 @@ def group_near_duplicates(rows, threshold=.85):
                 pairs.add((previous,i,score))
         for gram in grams:
             index[gram].append(i)
-    # Known lineage and exact duplicates must also participate in the component.
     known = {}
     for i, row in enumerate(rows):
         for value in (('source', row['group_id']), ('exact', text_key(row['text']))):

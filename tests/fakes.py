@@ -1,5 +1,3 @@
-"""Network-free model doubles for chat-stream tests."""
-
 from collections.abc import AsyncIterator, Callable, Sequence
 
 from langchain_core.tools import BaseTool
@@ -12,7 +10,6 @@ StreamItem = object | BaseException
 
 
 def fake_settings(**overrides: object) -> Settings:
-    """Offline settings that never read the developer's .env or reach a real service."""
 
     values = dict(
         _env_file=None, chat_base_url="http://localhost/v1", openai_model="fake",
@@ -23,7 +20,6 @@ def fake_settings(**overrides: object) -> Settings:
 
 
 def _chunk_from_item(item: StreamItem) -> AIMessageChunk:
-    """Mirror a provider stream while allowing a controlled terminal failure."""
 
     if isinstance(item, BaseException):
         raise item
@@ -33,7 +29,6 @@ def _chunk_from_item(item: StreamItem) -> AIMessageChunk:
 
 
 class FakeChatModel:
-    """A deterministic streaming model that records the supplied context."""
 
     def __init__(
         self, chunks: Sequence[object] = (), error: BaseException | None = None
@@ -64,7 +59,6 @@ class FakeChatModel:
 
 
 class FakeStructuredRunnable:
-    """Deterministic structured-output runnable for extraction tests."""
 
     def __init__(self, result: object | None, error: Exception | None) -> None:
         self.result = result
@@ -79,7 +73,6 @@ class FakeStructuredRunnable:
 
 
 class FakeStructuredModel:
-    """Records structured-output configuration and returns a fake runnable."""
 
     def __init__(
         self, result: object | None = None, error: Exception | None = None
@@ -100,7 +93,6 @@ class FakeStructuredModel:
 
 
 class FakeCombinedModel(FakeChatModel):
-    """A shared model double supporting streaming chat and extraction."""
 
     def __init__(
         self,
@@ -125,7 +117,6 @@ class FakeCombinedModel(FakeChatModel):
 
 
 class FakeBoundChatModel:
-    """The tool-bound selector returned by ``FakeToolCallingChatModel``."""
 
     def __init__(self, parent: "FakeToolCallingChatModel") -> None:
         self._parent = parent
@@ -142,7 +133,6 @@ class FakeBoundChatModel:
 
 
 class FakeToolCallingChatModel:
-    """Record bound selection separately from the unbound convergence stream."""
 
     def __init__(
         self,

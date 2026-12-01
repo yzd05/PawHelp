@@ -1,5 +1,3 @@
-"""Knowledge document ingestion through its public chunking seam."""
-
 from pathlib import Path
 
 from app.knowledge.chunking import chunk_markdown
@@ -47,7 +45,6 @@ def test_markdown_becomes_self_contained_structured_knowledge_chunks() -> None:
 
 
 def test_every_manual_section_names_the_products_it_covers() -> None:
-    # A section chunk is checked alone; without the product series a model-specific question is refused.
     manuals = Path(__file__).parents[1] / "knowledge" / "manuals"
     for name in ("feeder-guide", "fountain-care", "litter-box-care", "camera-guide"):
         path = manuals / f"{name}.md"

@@ -1,5 +1,3 @@
-"""Idempotent persistence for user-submitted refund applications."""
-
 from sqlalchemy import func
 from sqlalchemy.dialects.mysql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -8,7 +6,7 @@ from app.database.models import RefundRequest
 
 
 class RefundRequestConflict(ValueError):
-    """The same offer was previously submitted with different details."""
+    pass
 
 
 class RefundRequestRepository:

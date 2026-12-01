@@ -1,5 +1,3 @@
-"""DB/API/tool acceptance for owned, persistent demonstration data."""
-
 import asyncio
 from datetime import datetime, timedelta, timezone
 import json

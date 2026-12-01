@@ -1,5 +1,3 @@
-"""Safe validation, timeout, and retry contracts for tool execution."""
-
 import asyncio
 
 import pytest
@@ -15,7 +13,6 @@ from app.tools.schemas import OrderArgs
 
 @pytest.fixture
 def success_tool():
-    """A tool whose result is safe to return directly to the model loop."""
 
     @tool(args_schema=OrderArgs)
     async def query_order(order_id: str) -> str:
@@ -40,7 +37,6 @@ async def test_executor_returns_correlated_result_after_one_successful_attempt(
     executor: ToolExecutor,
     flaky_tool_call: dict[str, object],
 ) -> None:
-    """Dropping a provider correlation ID or changing success attempt count must fail."""
 
     result = await executor.execute(flaky_tool_call)
 
@@ -53,7 +49,6 @@ async def test_executor_returns_correlated_result_after_one_successful_attempt(
 
 
 async def test_transient_failure_retries_once(flaky_tool_call: dict[str, object]) -> None:
-    """Removing the transient retry branch must leave this call failed after attempt one."""
 
     calls = 0
 
@@ -79,7 +74,6 @@ async def test_transient_failure_retries_once(flaky_tool_call: dict[str, object]
 async def test_default_executor_uses_three_seconds_and_retries_a_timeout_twice(
     flaky_tool_call: dict[str, object],
 ) -> None:
-    """Changing default bounds or skipping a timeout retry must fail this boundary."""
 
     calls = 0
     never = asyncio.Event()
@@ -107,20 +101,18 @@ async def test_default_executor_uses_three_seconds_and_retries_a_timeout_twice(
 async def test_unknown_name_and_invalid_arguments_are_rejected_before_invocation(
     executor: ToolExecutor,
 ) -> None:
-    """Allowing an unknown name or malformed args into a tool must fail closed."""
 
     unknown = await executor.execute({"id": "call-2", "name": "read_secrets", "args": {}})
     invalid = await executor.execute({"id": "call-3", "name": "query_order", "args": {"order_id": ""}})
     assert unknown.status == "权限拒绝" and unknown.code == "unknown_tool"
     assert invalid.status == "校验拦下" and invalid.code == "invalid_tool_arguments"
     assert "read_secrets" not in unknown.content
-    assert "order_id" in invalid.content  # parameter path helps model correct, not offending value
+    assert "order_id" in invalid.content
 
 
 async def test_permanent_failure_is_safe_and_not_retried(
     flaky_tool_call: dict[str, object],
 ) -> None:
-    """Treating every exception as transient must cause this permanent failure to retry."""
 
     calls = 0
 
@@ -142,7 +134,6 @@ async def test_permanent_failure_is_safe_and_not_retried(
 async def test_cancellation_is_never_converted_to_a_safe_error(
     flaky_tool_call: dict[str, object],
 ) -> None:
-    """Catching cancellation as a retryable failure would prevent task cancellation."""
 
     @tool(args_schema=OrderArgs)
     async def query_order(order_id: str) -> str:

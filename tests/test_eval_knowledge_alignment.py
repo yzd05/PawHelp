@@ -1,5 +1,3 @@
-"""Keep answerable evaluation labels grounded in the active knowledge documents."""
-
 from pathlib import Path
 from types import SimpleNamespace
 

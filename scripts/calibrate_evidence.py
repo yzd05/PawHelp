@@ -1,4 +1,3 @@
-"""Collect the evidence the served gate scores, then publish a labelled calibration."""
 import argparse
 import asyncio
 import hashlib
@@ -24,7 +23,6 @@ SERVED_COLLECTION = ("served path: model query rewrite + question split + whole 
 
 
 async def collect(output, case_ids):
-    """Paid but bounded: one rewrite per query and one split per compound question, no knowledge writes."""
     settings = get_settings()
     engine = create_async_engine_from_settings(settings)
     factory = create_session_factory(engine)

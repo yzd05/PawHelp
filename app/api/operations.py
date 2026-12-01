@@ -1,5 +1,3 @@
-"""Customer feedback and local-only, same-origin operations access."""
-
 import asyncio
 from collections.abc import Awaitable, Callable
 import logging
@@ -215,7 +213,6 @@ class ScheduledOperations:
         while True:
             await asyncio.sleep(interval)
             try:
-                # Connection-scoped lease prevents multiple Uvicorn workers running the same scheduled job.
                 async with self.sessions() as lease:
                     acquired = await lease.scalar(
                         text("SELECT GET_LOCK(:name, 0)"), {"name": name}

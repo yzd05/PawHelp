@@ -1,5 +1,3 @@
-"""Async SQLAlchemy engine and session-factory construction."""
-
 from contextlib import suppress
 from pathlib import Path
 import ssl
@@ -32,7 +30,6 @@ _STRIP_SSL_QUERY_KEYS = frozenset(
 
 
 def prepare_mysql_url_and_connect_args(raw_url: str) -> tuple[str, dict[str, object]]:
-    """Normalize MySQL driver prefix and attach verified TLS for cloud hosts like TiDB."""
 
     normalized = raw_url.strip()
     for prefix in _ASYNC_DRIVER_PREFIXES:
@@ -71,7 +68,6 @@ def create_async_engine_from_settings(
     max_overflow: int | None = None,
     pool_recycle: int | None = None,
 ) -> AsyncEngine:
-    """Create an async MySQL engine anchored to UTC without exposing credentials."""
 
     url, connect_args = prepare_mysql_url_and_connect_args(
         settings.database_url.get_secret_value()
@@ -98,6 +94,5 @@ def create_async_engine_from_settings(
 def create_session_factory(
     engine: AsyncEngine,
 ) -> async_sessionmaker[AsyncSession]:
-    """Return independent async sessions that retain committed ORM values."""
 
     return async_sessionmaker(engine, expire_on_commit=False)

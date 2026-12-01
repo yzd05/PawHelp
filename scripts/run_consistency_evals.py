@@ -1,10 +1,3 @@
-"""Evaluate the write-time consistency check against labelled entries (paid; not run in CI).
-
-Each case is checked against the live knowledge base with local retrieval and one model
-call. Labels assume the documents in knowledge/ plus no added entry that repeats a case;
-re-review a label when the knowledge base changes rather than editing it to match a run.
-"""
-
 import argparse
 import asyncio
 import json
@@ -28,7 +21,6 @@ POSITIONAL = re.compile(r"(?i)entry \d|第\s*\d+\s*条|条目\s*\d")
 
 
 def reason_is_usable(result, chunk_ids) -> bool:
-    """A reason the operator can act on: Chinese, citing only real chunk IDs, naming the blocking entry."""
     cited = {int(number) for number in re.findall(r"#(\d+)", result.reason)}
     return (bool(re.search(r"[一-鿿]", result.reason)) and cited <= chunk_ids
             and not POSITIONAL.search(result.reason) and (result.verdict == "new" or result.chunk_id is not None))

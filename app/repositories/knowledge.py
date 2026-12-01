@@ -1,5 +1,3 @@
-"""MySQL authority operations for knowledge chunks."""
-
 from collections.abc import Sequence
 
 from sqlalchemy import delete, func, select
@@ -12,7 +10,6 @@ CURATED_CONTENT_TYPES = ("faq", "policy", "manual")
 
 
 def knowledge_identity(question: str, answer: str) -> tuple[str, str]:
-    """Build the same whitespace-insensitive identity for every ingestion path."""
 
     return (
         " ".join(question.split()).casefold(),
@@ -21,11 +18,10 @@ def knowledge_identity(question: str, answer: str) -> tuple[str, str]:
 
 
 class KnowledgeAlreadyIngested(RuntimeError):
-    """Raised when a source-less schema cannot safely identify a repeated import."""
+    pass
 
 
 class KnowledgeRepository:
-    """Persist knowledge drafts and maintain within-document neighbor pointers."""
 
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
@@ -40,7 +36,6 @@ class KnowledgeRepository:
         return bool(count)
 
     async def list_pending(self, *, limit: int) -> list[KnowledgeChunk]:
-        """Return one stable batch that still needs a Milvus vector."""
 
         rows = await self._session.scalars(
             select(KnowledgeChunk)
@@ -51,7 +46,6 @@ class KnowledgeRepository:
         return list(rows)
 
     async def list_deleting(self, *, limit: int) -> list[KnowledgeChunk]:
-        """Return tombstoned rows whose deletion was interrupted."""
 
         rows = await self._session.scalars(
             select(KnowledgeChunk)
@@ -62,7 +56,6 @@ class KnowledgeRepository:
         return list(rows)
 
     async def list_unvectorized(self, *, exclude_id: int | None = None) -> list[KnowledgeChunk]:
-        """Return live entries not yet searchable in Milvus for consistency checks."""
 
         statement = select(KnowledgeChunk).where(
             KnowledgeChunk.vectorize_status.in_(("pending", "failed"))
@@ -75,7 +68,6 @@ class KnowledgeRepository:
     async def list_after_id(
         self, *, after_id: int, limit: int
     ) -> list[KnowledgeChunk]:
-        """Page through every live authoritative chunk for a collection rebuild."""
 
         rows = await self._session.scalars(
             select(KnowledgeChunk)
@@ -91,7 +83,6 @@ class KnowledgeRepository:
     async def list_vectorized_after_id(
         self, *, after_id: int, limit: int
     ) -> list[KnowledgeChunk]:
-        """Page through rows that claim to have a Milvus counterpart."""
 
         rows = await self._session.scalars(
             select(KnowledgeChunk)
@@ -107,7 +98,6 @@ class KnowledgeRepository:
     async def list_chunks(
         self, *, status: str | None = None, offset: int = 0, limit: int = 20
     ) -> list[KnowledgeChunk]:
-        """List one deterministic page for the local knowledge console."""
 
         statement = select(KnowledgeChunk)
         if status is not None:
@@ -123,7 +113,6 @@ class KnowledgeRepository:
         return list(rows)
 
     async def count_chunks_by_status(self) -> dict[str, int]:
-        """Return whole-library totals without loading every chunk."""
 
         result = await self._session.execute(
             select(
@@ -136,7 +125,6 @@ class KnowledgeRepository:
     async def list_identities(
         self, *, exclude_id: int | None = None
     ) -> set[tuple[str, str]]:
-        """Return lightweight identities used by dry-run and idempotent ingestion."""
 
         statement = select(KnowledgeChunk.questions, KnowledgeChunk.answer).where(
             KnowledgeChunk.vectorize_status != "deleting"
@@ -150,7 +138,6 @@ class KnowledgeRepository:
         }
 
     async def mark_vectorized(self, rows: Sequence[KnowledgeChunk]) -> None:
-        """Record the stable Milvus primary key after a successful upsert."""
 
         for row in rows:
             row.vector_id = str(row.id)
@@ -160,7 +147,6 @@ class KnowledgeRepository:
     async def get_vectorized_by_ids(
         self, vector_ids: Sequence[str]
     ) -> list[KnowledgeChunk]:
-        """Return authoritative rows in Milvus ranking order."""
 
         if not vector_ids:
             return []
@@ -182,12 +168,10 @@ class KnowledgeRepository:
         )
 
     async def get_by_id(self, chunk_id: int) -> KnowledgeChunk | None:
-        """Return authoritative state regardless of vectorization status."""
 
         return await self._session.get(KnowledgeChunk, chunk_id)
 
     async def list_replaceable_imports(self) -> list[KnowledgeChunk]:
-        """List only imports whose provenance is known to be replaceable."""
 
         rows = await self._session.scalars(
             select(KnowledgeChunk)
@@ -197,7 +181,6 @@ class KnowledgeRepository:
         return list(rows)
 
     async def list_kept_entries(self) -> list[KnowledgeChunk]:
-        """List entries a Markdown rebuild keeps: manual, approved and mined knowledge."""
 
         rows = await self._session.scalars(
             select(KnowledgeChunk)
@@ -210,7 +193,6 @@ class KnowledgeRepository:
         return list(rows)
 
     async def mark_pending(self, rows: Sequence[KnowledgeChunk]) -> None:
-        """Mark rows pending for fresh vectorization (e.g. after content edit or reconciliation)."""
 
         for row in rows:
             row.vector_id = None
@@ -218,7 +200,6 @@ class KnowledgeRepository:
         await self._session.flush()
 
     async def mark_deleting(self, rows: Sequence[KnowledgeChunk]) -> None:
-        """Tombstone rows before Milvus deletion so interrupted deletes never resurrect."""
 
         for row in rows:
             row.vector_id = None
@@ -226,7 +207,6 @@ class KnowledgeRepository:
         await self._session.flush()
 
     async def mark_failed(self, rows: Sequence[KnowledgeChunk]) -> None:
-        """Quarantine poison-pill rows so they do not head-of-line block pending writes."""
 
         for row in rows:
             row.vector_id = None

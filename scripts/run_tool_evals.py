@@ -1,5 +1,3 @@
-"""Run the labelled workflow acceptance set against the configured live service."""
-
 import asyncio
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -94,7 +92,6 @@ _STATUS_NEGATION_PREFIX = re.compile(r"(?:尚未|还没|并未|未|没有|没|�
 
 @dataclass(frozen=True)
 class ScoreResult:
-    """A deterministic outcome for one labelled acceptance observation."""
 
     passed: bool
     classification: str
@@ -102,7 +99,6 @@ class ScoreResult:
 
 @dataclass(frozen=True)
 class EvalCase:
-    """One approved phrase and its expected bounded workflow outcome."""
 
     case_id: str
     message: str
@@ -112,7 +108,6 @@ class EvalCase:
 
 @dataclass(frozen=True)
 class EvalObservation:
-    """Private execution facts used to score, but never printed verbatim."""
 
     conversation_id: int
     observed_tool: str | None
@@ -131,7 +126,6 @@ def _contains_any(answer: str, phrases: tuple[str, ...]) -> bool:
 
 
 def _logistics_answer_is_grounded(answer: str, payload: object) -> bool:
-    """Validate the fixed logistics facts and known contradictory claim classes."""
 
     if not isinstance(payload, dict):
         return False
@@ -160,7 +154,6 @@ def _logistics_answer_is_grounded(answer: str, payload: object) -> bool:
 
 
 def _status_is_negated(answer: str, status_terms: tuple[str, ...]) -> bool:
-    """Reject a bounded negation immediately before the selected fixed status."""
 
     return any(
         re.search(_STATUS_NEGATION_PREFIX.pattern + r".{0,3}" + re.escape(term), answer)
@@ -170,7 +163,6 @@ def _status_is_negated(answer: str, status_terms: tuple[str, ...]) -> bool:
 
 
 def _return_policy_answer_is_grounded(answer: str, payload: object) -> bool:
-    """Accept faithful return-policy paraphrases while rejecting added benefits."""
 
     if not isinstance(payload, dict) or not isinstance(payload.get("matches"), list):
         return False
@@ -191,7 +183,6 @@ def _return_policy_answer_is_grounded(answer: str, payload: object) -> bool:
 
 
 def _postage_answer_is_grounded(answer: str, payload: object) -> bool:
-    """Require a non-empty shipping-fee retrieval and a faithful answer."""
 
     if not isinstance(payload, dict) or not isinstance(payload.get("matches"), list):
         return False
@@ -223,7 +214,6 @@ def score_case(
     terminal_event: str,
     tool_succeeded: bool,
 ) -> ScoreResult:
-    """Score a workflow trace without network access or model-dependent heuristics."""
 
     if terminal_event != "done":
         return ScoreResult(False, f"terminal_{terminal_event}")
@@ -257,14 +247,12 @@ def score_case(
 
 
 def has_usable_upstream(settings: Settings) -> bool:
-    """Reject absent and known placeholder credentials before any network call."""
 
     key = settings.openai_api_key.get_secret_value().strip()
     return bool(key) and not key.casefold().startswith(("replace-with", "placeholder"))
 
 
 def load_cases(path: Path = CASES_PATH) -> list[EvalCase]:
-    """Load only the checked-in, small labelled acceptance dataset."""
 
     cases: list[EvalCase] = []
     for line in path.read_text(encoding="utf-8").splitlines():
@@ -370,12 +358,10 @@ async def _cleanup_case(
     session_factory: async_sessionmaker[AsyncSession],
     conversation_id: int,
 ) -> None:
-    """Remove only rows correlated to one random evaluation conversation."""
 
     async with session_factory() as session, session.begin():
         owner = await session.scalar(select(Conversation.user_id).where(Conversation.id == conversation_id))
         if owner:
-            # This runner creates a fresh UUID per case. Never clean arbitrary customer data.
             tracking = select(Shipment.tracking_no).where(Shipment.user_id == owner)
             await session.execute(delete(ShipmentEvent).where(ShipmentEvent.tracking_no.in_(tracking)))
             await session.execute(delete(Shipment).where(Shipment.user_id == owner))
@@ -405,7 +391,6 @@ async def run_cases(
     service: WorkflowChatService | None = None,
     session_factory: async_sessionmaker[AsyncSession] | None = None,
 ) -> int:
-    """Execute each labelled phrase through the production workflow and print safe summaries."""
 
     owned_engine = None
     owns_service = service is None
@@ -462,7 +447,6 @@ async def run_cases(
 
 
 def main() -> int:
-    """Run the acceptance set, explicitly skipping only missing configuration."""
 
     try:
         settings = Settings()

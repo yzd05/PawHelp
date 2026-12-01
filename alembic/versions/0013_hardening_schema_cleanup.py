@@ -1,9 +1,3 @@
-"""Extend vectorize_status, index staging source_ref, bind published_chunk_id FK, drop dead faq table.
-
-Revision ID: 0013_hardening_schema_cleanup
-Revises: 0012_staging_discard_reason
-"""
-
 from collections.abc import Sequence
 
 from alembic import context, op

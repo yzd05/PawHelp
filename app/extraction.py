@@ -1,5 +1,3 @@
-"""Structured extraction of after-sales customer requests."""
-
 import logging
 from collections.abc import Sequence
 from typing import Protocol
@@ -13,13 +11,11 @@ logger = logging.getLogger(__name__)
 
 
 class StructuredRunnable(Protocol):
-    """Minimal structured runnable boundary used by the extractor."""
 
     async def ainvoke(self, messages: Sequence[BaseMessage]) -> object: ...
 
 
 class StructuredOutputModel(Protocol):
-    """Model capability needed to construct a structured runnable."""
 
     def with_structured_output(
         self, schema: type[AfterSalesExtraction], *, method: str
@@ -27,11 +23,10 @@ class StructuredOutputModel(Protocol):
 
 
 class StructuredOutputError(Exception):
-    """Safe public failure for unavailable or malformed structured output."""
+    pass
 
 
 class AfterSalesExtractor:
-    """Normalize customer after-sales descriptions with one configured runnable."""
 
     def __init__(self, model: StructuredOutputModel, *, method: str) -> None:
         self._structured_model = model.with_structured_output(
@@ -40,7 +35,6 @@ class AfterSalesExtractor:
         )
 
     async def extract(self, description: str) -> AfterSalesExtraction:
-        """Extract normalized facts without exposing upstream details."""
 
         try:
             result = await self._structured_model.ainvoke(

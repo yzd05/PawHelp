@@ -1,9 +1,3 @@
-"""Track where each knowledge chunk came from.
-
-Revision ID: 0003_knowledge_source_tracking
-Revises: 0002_rag_quality_tables
-"""
-
 from collections.abc import Sequence
 
 from alembic import op

@@ -1,5 +1,3 @@
-"""Dense, BM25, hybrid, and reranked retrieval with MySQL authority."""
-
 import asyncio
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -65,7 +63,6 @@ def build_filter_expression(
     categories: Sequence[str], content_types: Sequence[str],
     allowed_chunk_ids: Sequence[int] | None = None,
 ) -> str:
-    """Build only allowlisted equality filters; never accept raw expressions."""
 
     clauses: list[str] = []
     if categories:
@@ -84,7 +81,6 @@ def _round_robin_unique_chunks(
     *,
     limit: int,
 ) -> list[KnowledgeChunk]:
-    """Select up to ``limit`` unique chunks fairly across subqueries by RRF rank."""
 
     selected: list[KnowledgeChunk] = []
     seen_ids: set[int] = set()
@@ -103,7 +99,6 @@ def _round_robin_unique_chunks(
 
 
 class HybridKnowledgeSearch:
-    """Understand, retrieve, hydrate, and optionally rerank standalone or grouped queries."""
 
     def __init__(
         self,
@@ -195,7 +190,6 @@ class HybridKnowledgeSearch:
         allowed_chunk_ids: Sequence[int] | None = None,
         primary_query: str | None = None,
     ) -> list[RetrievalResult]:
-        """Recall multiple subqueries, deduplicate chunk IDs, then rerank once."""
 
         if not queries:
             return []
@@ -309,7 +303,6 @@ class HybridKnowledgeSearch:
         )
 
     async def search(self, query: str, *, limit: int = 5) -> list[KnowledgeChunk]:
-        """Compatibility helper for the local knowledge console."""
 
         result = await self.retrieve(query, limit=limit)
         return [match.chunk for match in result.matches]

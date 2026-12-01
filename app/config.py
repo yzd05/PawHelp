@@ -1,5 +1,3 @@
-"""Application configuration loaded from environment variables."""
-
 from functools import lru_cache
 from typing import Annotated, Literal
 
@@ -17,7 +15,6 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    """Validated runtime settings for the customer service API."""
 
     chat_base_url: AnyHttpUrl = Field(
         validation_alias=AliasChoices("CHAT_BASE_URL", "OPENAI_BASE_URL")
@@ -153,6 +150,5 @@ class Settings(BaseSettings):
 
 @lru_cache
 def get_settings() -> Settings:
-    """Load and cache production settings from the environment."""
 
     return Settings()

@@ -25,7 +25,6 @@ from app.knowledge.search import KnowledgeMatch, RetrievalResult, RetrievalStrat
 
 
 async def test_cross_document_case_scores_required_evidence_groups() -> None:
-    """One alternative section must not inflate the denominator or mask missing groups."""
 
     case = next(
         case

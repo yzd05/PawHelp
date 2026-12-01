@@ -1,4 +1,3 @@
-"""Live MySQL + graph/API confirmation contract, deterministic model only."""
 import json
 from uuid import uuid4
 
@@ -27,7 +26,7 @@ async def test_preview_refresh_resume_owned_once_and_cancel_audit(mysql_session,
     class SwitchingModel(LabelledModel):
         def with_structured_output(self, schema, **kwargs):
             if schema.__name__ == "IntentDecision" and self.agent_calls:
-                self.intent = "售后"  # Description follows an explicit write request.
+                self.intent = "售后"
             return super().with_structured_output(schema, **kwargs)
 
     model = SwitchingModel("人工", ["请描述需要登记的问题。", tool_call("create_ticket", '{"description":"订单1001漏水，承诺三天退款（编造草稿）","ticket_type":"售后"}', "ticket-proposal-1")])
@@ -44,7 +43,7 @@ async def test_preview_refresh_resume_owned_once_and_cancel_audit(mysql_session,
             original_write = write_tool.coroutine
             async def slow_write(description, ticket_type):
                 await original_write(description, ticket_type)
-                await asyncio.sleep(5)  # Commit succeeded, response disappeared: genuinely uncertain.
+                await asyncio.sleep(5)
             write_tool.coroutine = slow_write
             return tools
         monkeypatch.setattr(agent_module, "build_business_tools", builder)
@@ -77,7 +76,6 @@ async def test_preview_refresh_resume_owned_once_and_cancel_audit(mysql_session,
             assert wrong.status_code == 404
             wrong_id = await client.post(path, json={**payload, "proposal_id": "forged"})
             assert wrong_id.status_code == 409
-            # Close/reopen the actual SQLite file, not merely the service object.
             await service.close()
             await saver_context.__aexit__(None, None, None)
             saver_context = AsyncSqliteSaver.from_conn_string(checkpoint_path)
@@ -91,8 +89,8 @@ async def test_preview_refresh_resume_owned_once_and_cancel_audit(mysql_session,
                 assert duplicate.status_code == 409
                 assert "done" in result.text
                 assert ("结果暂时无法确认" if uncertain else "TICKET-" if confirmed else "已取消") in result.text
-                assert "ticket_confirmation" not in result.text  # No automatic new proposal on uncertain write.
-                assert model.agent_calls == 2  # interrupt did not replay selection
+                assert "ticket_confirmation" not in result.text
+                assert model.agent_calls == 2
                 state = await resumed_client.get(f"/v1/conversations/{cid}/pending-ticket", headers={"X-Demo-User-Id": user})
                 assert state.json()["pending"] is False
             async with sessions() as session:

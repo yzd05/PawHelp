@@ -1,5 +1,3 @@
-"""Offline topic result table, compatible with existing installations."""
-
 from alembic import context, op
 import sqlalchemy as sa
 from sqlalchemy.dialects.mysql import BIGINT, DATETIME, JSON

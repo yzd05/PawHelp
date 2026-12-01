@@ -1,5 +1,3 @@
-"""Non-destructive observability, exact-turn feedback and review persistence."""
-
 from alembic import context, op
 import sqlalchemy as sa
 from sqlalchemy.dialects import mysql

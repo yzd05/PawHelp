@@ -24,6 +24,10 @@ This is a single-context repo using root `CONTEXT.md` and `docs/adr/`. See `docs
 
 Use feature names such as `.scratch/rag-retrieval/`; reserve version numbers for product milestones.
 
+### Code style
+
+- Write zero comments and zero narrative docstrings in code (`#`, `//`, `/* */`, `<!-- -->`, `"""..."""`). Never record chat remarks or instructions as comments; express intent through naming, types, and code structure, and pass runtime tool descriptions via explicit `description=` parameters.
+
 ### Keep the codebase lean
 
 Before adding a feature, inspect the touched area for code proven unreachable, superseded, or duplicated. Remove it when the same verification preserves observable behaviour. Keep active public and compatibility contracts.

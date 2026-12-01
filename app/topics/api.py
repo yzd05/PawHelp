@@ -1,5 +1,3 @@
-"""Local-only topic console: real persisted counts and fixed report artifacts."""
-
 import os
 from pathlib import Path
 from typing import Any, Literal
@@ -91,7 +89,6 @@ def topic_router(
         except SQLAlchemyError as exc:
             raise HTTPException(503, detail="主题表或数据库未就绪") from exc
         selected = [row for row in rows if row["labels"] and label in row["labels"]]
-        # Filter the whole category before pagination, not only the visible page.
         needle = redact(q.strip()).casefold()
         if needle:
             selected = [

@@ -1,5 +1,3 @@
-"""Recoverable MySQL-to-Milvus knowledge vectorization flow."""
-
 import asyncio
 from collections.abc import Awaitable, Callable, Sequence
 import logging
@@ -82,7 +80,6 @@ class KnowledgeVectorStore(Protocol):
 
 
 def vector_text(row: KnowledgeChunk) -> str:
-    """Keep metadata out of the representation by contract."""
 
     return f"分类：{row.category}\n问题：{row.questions}\n答案：{row.answer}"
 
@@ -117,7 +114,6 @@ async def vectorize_pending(
     *,
     batch_size: int,
 ) -> int:
-    """Upsert pending rows in committed batches, isolating poison-pill rows as ``failed``."""
 
     await milvus_call(vector_store.ensure_collection)
     completed = 0
@@ -188,8 +184,6 @@ async def vectorize_pending(
                 except Exception as row_error:
                     failed_upserts.append((row, row_error))
 
-            # If other rows in the same batch succeeded, Milvus is reachable and
-            # non-transient failures on individual rows are isolated as poison pills.
             isolatable = [
                 (row, err)
                 for row, err in failed_upserts
@@ -226,7 +220,6 @@ async def reconcile_missing_vectors(
     *,
     batch_size: int,
 ) -> int:
-    """Reconcile MySQL and Milvus in both directions: tombstones, missing vectors, and orphans."""
 
     repaired = 0
     list_deleting = getattr(repository, "list_deleting", None)
@@ -276,14 +269,9 @@ async def rebuild_collection(
     *,
     batch_size: int,
 ) -> int:
-    """Idempotently copy every MySQL chunk into a fresh Milvus collection.
-
-    This intentionally ignores ``vectorize_status``: existing rows may already
-    point at the legacy dense-only collection. Milvus upsert keeps reruns safe.
-    """
 
     if supports_recreate_flag(vector_store):
-        await milvus_call(vector_store.ensure_collection, recreate_incompatible=True)  # type: ignore[call-arg]
+        await milvus_call(vector_store.ensure_collection, recreate_incompatible=True)
     else:
         await milvus_call(vector_store.ensure_collection)
     completed = 0

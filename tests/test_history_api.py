@@ -1,5 +1,3 @@
-"""Owned browser-safe conversation history endpoint behavior."""
-
 from collections.abc import Iterable
 
 from fastapi.testclient import TestClient

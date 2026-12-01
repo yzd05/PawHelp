@@ -1,5 +1,3 @@
-"""RAG evaluation and human review endpoints; separate from application assembly."""
-
 import asyncio
 from collections.abc import Awaitable, Callable
 import inspect

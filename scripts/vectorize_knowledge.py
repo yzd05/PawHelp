@@ -1,5 +1,3 @@
-"""Vectorize all pending MySQL knowledge chunks into Milvus."""
-
 import asyncio
 
 from app.config import get_settings

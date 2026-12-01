@@ -1,5 +1,3 @@
-"""Lightweight turn contracts and shared response helpers for the chat workflow."""
-
 from __future__ import annotations
 
 import re
@@ -16,7 +14,6 @@ from app.tools.business import ToolRuntime
 
 
 class ToolCallingChatModel(StreamingChatModel, Protocol):
-    """A model that can create one tool-bound streaming selector."""
 
     def bind_tools(
         self, tools: Sequence[BaseTool], **kwargs: object
@@ -26,13 +23,11 @@ class ToolCallingChatModel(StreamingChatModel, Protocol):
 ToolBuilder = Callable[[ToolRuntime], list[BaseTool]]
 _CITATION_PATTERN = re.compile(r"\[(\d+)]")
 _KNOWLEDGE_REFUSAL = "抱歉，当前知识库没有足够证据回答这个问题，我不会猜测。"
-# A refusal should not be a dead end: offer the human handoff buttons with it.
 _KNOWLEDGE_REFUSAL_ACTIONS = ("转人工", "建工单")
 
 
 @dataclass(frozen=True)
 class PreparedTurn:
-    """Persisted and budgeted turn metadata with no live DB session or open lock."""
 
     conversation_id: int
     user_id: str
@@ -45,21 +40,18 @@ class PreparedTurn:
 
 @runtime_checkable
 class ChatService(Protocol):
-    """Public conversational service boundary consumed by FastAPI routes."""
 
     async def prepare_turn(self, request: ChatRequest) -> PreparedTurn: ...
 
     def stream_turn(self, turn: PreparedTurn) -> AsyncIterator[ChatEvent]: ...
 
 
-# Compatibility alias kept for external type annotations in app.main and app.api.chat.
 ToolAwareChatService = ChatService
 
 
 def citations_are_valid(
     answer: str, sources: Sequence[dict[str, object]]
 ) -> bool:
-    """Require at least one valid [n] citation and forbid out-of-range indices."""
 
     allowed = {source.get("number") for source in sources}
     cited = {int(value) for value in _CITATION_PATTERN.findall(answer)}

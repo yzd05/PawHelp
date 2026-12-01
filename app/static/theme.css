@@ -1,29 +1,27 @@
-/* PawHelp theme: Soft Neo-Brutalist Manga — 2px ink borders, crisp 2px paper corners,
-   tactile hard-edge offset shadows, and cheerful pastel sticker accents. Shared by every page. */
 :root {
   color-scheme: light;
   accent-color: var(--ink);
 
-  /* Canvas & surfaces */
+
   --bg: #f5f5f4;
   --surface: #ffffff;
   --surface-subtle: #fafaf9;
   --surface-muted: #efefec;
 
-  /* Text & ink hierarchy */
+
   --text: #1a1a1a;
   --text-secondary: #374151;
   --muted: #525252;
   --placeholder: #737373;
   --ink: #1f2937;
 
-  /* Borders & rules */
+
   --border: #1f2937;
   --border-strong: #1f2937;
   --rule: #e5e7eb;
   --line: 2px solid var(--ink);
 
-  /* Manga sticker palette & semantic aliases */
+
   --pink: #f472b6;
   --pink-soft: #fce7f3;
   --lime: #a3e635;
@@ -35,13 +33,13 @@
   --danger: #b91c1c;
   --danger-soft: #fee2e2;
 
-  /* Cross-branch compatibility aliases */
+
   --brand: #f472b6;
   --brand-hover: #ec4899;
   --brand-soft: #fce7f3;
   --brand-border: #1f2937;
 
-  /* Subtle print-paper micro-chamfer (never pill/SaaS round) */
+
   --radius-xs: 2px;
   --radius-sm: 2px;
   --radius-md: 2px;
@@ -49,7 +47,7 @@
   --radius-xl: 2px;
   --radius-pill: 2px;
 
-  /* Tactile hard-edge offset shadows */
+
   --shadow-sm: 3px 3px 0 0 rgba(31, 41, 55, .15);
   --shadow: 4px 4px 0 0 rgba(31, 41, 55, .2);
   --shadow-lg: 6px 6px 0 0 rgba(31, 41, 55, .2);
@@ -129,7 +127,7 @@ a {
   color: var(--muted);
 }
 
-/* Pressable: hard shadow collapses as the button physically presses into it. */
+
 .btn {
   display: inline-flex;
   align-items: center;

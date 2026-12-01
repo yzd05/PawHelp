@@ -1,7 +1,3 @@
-# syntax=docker/dockerfile:1
-# Slim container image for public deployment (e.g. Hugging Face Spaces free CPU tier).
-# By default (LOCAL_BGE_MODELS=0), BGE embedding & reranking run via RETRIEVAL_BACKEND=api
-# so the image avoids ~5 GB of PyTorch + local BGE weights and starts in seconds.
 FROM python:3.12-slim
 
 ARG LOCAL_BGE_MODELS=0
@@ -49,7 +45,6 @@ COPY reports ./reports
 COPY scripts ./scripts
 COPY tool_plugins ./tool_plugins
 
-# Hugging Face Spaces runs containers as uid 1000.
 RUN useradd -m -u 1000 app \
     && mkdir -p /app/.runtime \
     && chown -R app:app /app /opt/hf-cache 2>/dev/null || chown -R app:app /app

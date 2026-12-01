@@ -1,5 +1,3 @@
-"""Verify trusted demo snapshots; headers are NOT real customer authentication."""
-
 from __future__ import annotations
 
 import asyncio
@@ -23,7 +21,6 @@ class DemoSettings(BaseSettings):
 
 @lru_cache
 def get_demo_settings() -> DemoSettings:
-    """Load and cache MCP demonstration settings once per process."""
 
     return DemoSettings()
 

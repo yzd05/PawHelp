@@ -1,5 +1,3 @@
-"""One bounded conversation-mining batch through its database boundary."""
-
 from uuid import uuid4
 
 from sqlalchemy import select
@@ -101,7 +99,6 @@ async def test_batch_is_traced_deduplicated_promoted_and_not_selected_again(
     assert promoted[0].vectorize_status == "pending"
     assert await repository.load_unstaged_transcripts(limit=20) == []
 
-    # Once the previously active conversation finishes, it becomes eligible for mining.
     live_in_progress.status = "已结束"
     await mysql_session.flush()
     settled = await repository.load_unstaged_transcripts(limit=20)

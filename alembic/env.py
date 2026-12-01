@@ -1,5 +1,3 @@
-"""Alembic environment for the application's async MySQL connection."""
-
 import asyncio
 import importlib.util
 from logging.config import fileConfig
@@ -9,8 +7,8 @@ from alembic import context
 from sqlalchemy import pool
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
+from app.database import models as _models
 from app.database.base import Base
-import app.database.models  # noqa: F401
 from app.database.session import prepare_mysql_url_and_connect_args
 
 
@@ -46,7 +44,7 @@ def _resolve_database_url(*, offline: bool) -> str:
         raise
 
 
-target_metadata = Base.metadata
+target_metadata = _models.Base.metadata if hasattr(_models, "Base") else Base.metadata
 
 
 def run_migrations_offline() -> None:

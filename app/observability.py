@@ -1,5 +1,3 @@
-"""One graph-level and background tracing seam; actual usage is independent of trace export."""
-
 from __future__ import annotations
 
 import asyncio
@@ -37,7 +35,6 @@ _INTERNAL_HOST_SUFFIXES = (
 
 
 def is_allowed_self_hosted_langfuse_url(raw_url: str) -> bool:
-    """Allow loopback, private IPs, and container/internal hostnames; reject public cloud domains."""
 
     parsed = urlparse(raw_url)
     if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password:
@@ -48,13 +45,11 @@ def is_allowed_self_hosted_langfuse_url(raw_url: str) -> bool:
     try:
         address = ipaddress.ip_address(host)
     except ValueError:
-        # Allow single-label Docker service names (e.g. langfuse-web) and private internal domains.
         return "." not in host or host.endswith(_INTERNAL_HOST_SUFFIXES)
     return address.is_loopback or address.is_private
 
 
 def _reset_context_token(var: ContextVar[Any], token: Token[Any]) -> None:
-    """Safely reset a ContextVar even if an async generator is finalized in another context."""
 
     try:
         var.reset(token)
@@ -63,7 +58,6 @@ def _reset_context_token(var: ContextVar[Any], token: Token[Any]) -> None:
 
 
 async def invoke_with_callbacks(runnable: Any, payload: Any, callbacks: list[Any]) -> Any:
-    """Attach callbacks when supported by the runnable without breaking minimal test doubles."""
 
     if not callbacks:
         return await runnable.ainvoke(payload)
@@ -82,7 +76,6 @@ async def invoke_with_callbacks(runnable: Any, payload: Any, callbacks: list[Any
 
 
 class UsageCollector(AsyncCallbackHandler):
-    """Collect provider token usage per LLM run with source attribution."""
 
     def __init__(self, model: str, *, source: str = "chat") -> None:
         self.model = model
@@ -133,7 +126,6 @@ class _RequestObservationScope(
     AbstractAsyncContextManager[dict[str, Any]],
     AbstractContextManager[dict[str, Any]],
 ):
-    """Async-first observation scope that also supports synchronous `with` callers."""
 
     def __init__(self, async_cm_factory: Any) -> None:
         self._factory = async_cm_factory
@@ -158,7 +150,6 @@ class _RequestObservationScope(
 
 
 class Observability:
-    """Manage Langfuse tracing and local MySQL usage ledger persistence."""
 
     def __init__(self, settings: Any, session_factory: Any) -> None:
         self.settings = settings
@@ -240,7 +231,6 @@ class Observability:
             _reset_context_token(_active, token)
 
     def request(self, turn: Any) -> _RequestObservationScope:
-        """Observe one conversational turn safely across async streaming generators."""
 
         def factory() -> AbstractAsyncContextManager[dict[str, Any]]:
             return self._async_request(turn)
@@ -266,8 +256,8 @@ class Observability:
                     _reset_context_token(_active, scope._sync_token)
             return False
 
-        factory.sync_enter = sync_enter  # type: ignore[attr-defined]
-        factory.sync_exit = sync_exit  # type: ignore[attr-defined]
+        factory.sync_enter = sync_enter
+        factory.sync_exit = sync_exit
         return _RequestObservationScope(factory)
 
     @asynccontextmanager
@@ -279,7 +269,6 @@ class Observability:
         conversation_id: int | None = None,
         model_name: str | None = None,
     ):
-        """Track token consumption of background tasks (summaries, titles, etc.) by source."""
 
         record = self._build_record(intent=intent[:32], source=source, model_name=model_name)
         try:
@@ -357,6 +346,5 @@ def finish_trace(record: dict[str, Any], state: dict[str, Any]) -> None:
     if record.get("span"):
         from langfuse import propagate_attributes
 
-        # Runs on the root request observation, so intent becomes trace metadata too.
         with propagate_attributes(metadata={"intent": record["intent"]}):
             record["span"].update(output={"answer": state.get("answer"), "intent": record["intent"]})

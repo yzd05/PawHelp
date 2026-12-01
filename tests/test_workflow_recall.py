@@ -1,4 +1,3 @@
-"""Current-conversation recall must not be discarded by business routing."""
 from langchain_core.messages import AIMessage, HumanMessage
 import pytest
 from uuid import uuid4
@@ -12,7 +11,6 @@ from tests.fakes import fake_settings as settings
     "我之前查询的是哪个订单", "我刚才查的是哪笔订单？", "我们之前聊了什么", "总结一下我们之前的对话",
 ])
 async def test_previous_order_question_uses_history_without_a_fresh_lookup(question):
-    # Replay the captured classifier verdict; the visible history contains the answer.
     model = LabelledModel("其他", ["您之前查询的是订单1001（猫爬架）。这是本会话的历史记录，未重新查询。"])
     search = LabelledSearch(True)
     service = InMemoryWorkflow(model, search)

@@ -1,5 +1,3 @@
-"""Executable database and maintenance scripts without a live networked MySQL server."""
-
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -24,7 +22,6 @@ class FakeEngine:
 
 
 def test_init_db_upgrades_the_database_to_head(monkeypatch: Any) -> None:
-    """The established init command delegates schema evolution to Alembic."""
 
     calls: list[tuple[object, str]] = []
     monkeypatch.setattr(
@@ -41,14 +38,12 @@ def test_init_db_upgrades_the_database_to_head(monkeypatch: Any) -> None:
 
 
 def test_retired_trap_scripts_are_removed() -> None:
-    """Legacy FAQ seed and manual-kind eval seed scripts must not reappear."""
 
     assert not (ROOT / "scripts" / "seed_db.py").exists()
     assert not (ROOT / "scripts" / "seed_retrieval_eval_knowledge.py").exists()
 
 
 def test_mine_conversations_builder_wires_consistency_checker(monkeypatch: Any) -> None:
-    """CLI conversation mining must enforce the same consistency gate as the admin API."""
 
     settings = fake_settings()
     monkeypatch.setattr(mine_conversations, "create_chat_model", lambda s: FakeChatModel([]))

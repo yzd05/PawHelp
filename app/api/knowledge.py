@@ -1,5 +1,3 @@
-"""Knowledge administration HTTP interface; business operations live in services."""
-
 import asyncio
 from typing import Annotated
 

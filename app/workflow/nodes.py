@@ -1,8 +1,3 @@
-"""Per-turn graph nodes: understanding, routing, order binding, retrieval and logging.
-
-The tool-agent nodes live in ``tool_agent``; ``graph`` only wires these together.
-"""
-
 from __future__ import annotations
 
 from datetime import UTC, datetime
@@ -51,9 +46,7 @@ from app.workflow.understanding import (
 
 logger = logging.getLogger(__name__)
 _POLICY_INTENTS = {"退款退货", "售后"}
-# Only these intents can require a fresh order + logistics lookup in one turn.
 _LOOKUP_INTENTS = {"订单", "物流"}
-# Deictics/pronouns or bare vague order requests still invoke the resolver on turn 1.
 _NEEDS_FIRST_TURN_RESOLVE = re.compile(
     r"它|这个|那个|这笔|那笔|这单|那单|这件|那件|刚才|之前|上次|前面|上面|同款|前者|后者|处理.*(?:订单|单号)"
 )
@@ -64,7 +57,6 @@ _QUESTION_MARKER_RE = re.compile(r"[?？]|(?:吗|呢|么)\s*[。！!]*$|怎么|�
 
 
 def _order_policy_context(raw_observation: str) -> tuple[str, str]:
-    """Extract (summary_tag, expansion_hint) from a server-verified query_order JSON payload."""
 
     if not raw_observation:
         return "", ""
@@ -108,7 +100,6 @@ def _order_policy_context(raw_observation: str) -> tuple[str, str]:
 
 
 def _order_policy_question(question: str, summary_tag: str) -> str:
-    """Ground an order-bound policy question with verified order facts and strip opaque DB IDs."""
 
     if not summary_tag:
         return question
@@ -131,7 +122,6 @@ def _order_policy_question(question: str, summary_tag: str) -> str:
 
 
 class TurnNodes:
-    """Graph nodes bound to one prepared turn and its transient in-memory views."""
 
     def __init__(self, service: Any, turn: PreparedTurn) -> None:
         self.service = service
@@ -145,12 +135,10 @@ class TurnNodes:
 
     @property
     def memory(self) -> Any:
-        """The tool-budgeted memory once loaded; the service default before that."""
 
         return self._memory or self.service._memory
 
     async def resources(self) -> tuple[ToolRegistry, Any]:
-        """Lazily snapshot local + MCP tools only when a tool-using node actually runs."""
 
         if self._registry is None:
             registry = await self.service._catalog.snapshot(self.turn.tool_runtime)
@@ -161,7 +149,6 @@ class TurnNodes:
         return self._registry, self._memory
 
     async def load_history(self, state: dict[str, Any]) -> tuple[list[BaseMessage], str, int]:
-        """Compute or reuse the turn's budgeted history view without persisting copies into checkpoints."""
 
         if self.history_messages is not None:
             return self.history_messages, self.history_summary, int(state.get("trimmed_messages", 0))
@@ -240,7 +227,6 @@ class TurnNodes:
         *,
         has_prior_context: bool,
     ) -> ResolvedQuestion:
-        """Skip redundant first-turn LLM rewrites when clear; otherwise rewrite with strict number guards."""
 
         clarification = explicit_order_ambiguity(raw)
         if clarification:
@@ -280,8 +266,6 @@ class TurnNodes:
             resolution = ResolvedQuestion(question=raw)
         requested_ids = explicit_order_ids(raw)
         if len(requested_ids) == 1 and explicit_order_ids(resolution.question) != requested_ids:
-            # A number known from history is not permission to replace the
-            # customer's explicit current target. Drop the unsafe rewrite.
             resolution = resolution.model_copy(update={"question": raw})
             logger.info("workflow current_order_binding preserved order=%s", requested_ids[0])
         return resolution
@@ -365,7 +349,6 @@ class TurnNodes:
         }
 
     async def select_order(self, state: dict[str, Any]) -> dict[str, object]:
-        """Ask once, then resume this same graph after an explicit card click."""
 
         service, turn = self.service, self.turn
         logger.info("workflow node=select_order conversation=%s", turn.conversation_id)
@@ -416,7 +399,6 @@ class TurnNodes:
         }
 
     async def _prefetch_order(self, order_id: str) -> tuple[dict[str, object], str, bool, dict[str, object]]:
-        """Run query_order through the normal executor and stream its status."""
 
         service, turn = self.service, self.turn
         tool = next(tool for tool in service._tool_builder(turn.tool_runtime) if tool.name == "query_order")
@@ -479,7 +461,6 @@ class TurnNodes:
         eval_question: str | None = None,
         order_hint: str = "",
     ) -> list[str]:
-        """Expand policy questions from several angles, anchored to the bound order."""
 
         query = eval_question or state["question"]
         if not eval_question and state.get("order_id") and not explicit_order_id(query):
@@ -544,7 +525,6 @@ class TurnNodes:
             retrieved_chunks=state.get("retrieved_chunks"),
         )
         writer = get_stream_writer()
-        # Agent answers were already streamed; fixed replies and refusals were not.
         if state["route"] not in {"business", "knowledge", "order_knowledge"} or state["route"] in {"knowledge", "order_knowledge"} and not state.get("confident", False):
             writer({"name": "token", "data": {"content": answer}})
         done = build_done_event(
@@ -568,7 +548,6 @@ def _enrich_trace_for_persistence(
     trace: list[dict[str, object]],
     tool_records: list[tuple[dict[str, object], str]],
 ) -> list[dict[str, object]]:
-    """Attach minimal order identity facts to persisted query_order traces so checkpoint rebuilds retain queried_orders."""
 
     if not trace or not tool_records:
         return trace

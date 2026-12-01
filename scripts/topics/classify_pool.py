@@ -1,4 +1,3 @@
-"""Bounded standalone pool batch, persistent inference provenance, no LLM calls."""
 import argparse
 import asyncio
 from datetime import datetime, timezone
@@ -35,7 +34,6 @@ async def save_classified_batch(
     pool: TopicPool,
     batch_items: list[tuple[int, list[str]]],
 ) -> None:
-    """Commit one batch of idempotent topic classifications in a single transaction."""
     if not batch_items:
         return
     if hasattr(pool, "save_batch"):
@@ -144,8 +142,6 @@ async def classify(
                         }
                         batch_records.append(record)
                         batch_writes.append((row["id"], labels))
-                    # Record uncertain batch writes BEFORE SQL so a failed DB commit
-                    # never silently loses model/input provenance.
                     run["classified"].extend(batch_records)
                     write_json(path, run)
                     await save_classified_batch(pool, batch_writes)

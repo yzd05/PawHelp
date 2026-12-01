@@ -1,5 +1,3 @@
-"""Concurrent knowledge searches must not share a client across worker threads."""
-
 import asyncio
 import threading
 import time
@@ -19,7 +17,7 @@ class ThreadRecordingStore:
 
 def test_concurrent_bm25_calls_use_one_milvus_worker() -> None:
     store = ThreadRecordingStore()
-    search = HybridKnowledgeSearch(None, None, store)  # type: ignore[arg-type]
+    search = HybridKnowledgeSearch(None, None, store)
 
     async def run() -> None:
         await asyncio.gather(

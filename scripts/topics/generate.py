@@ -1,5 +1,3 @@
-"""Budgeted synthetic supplement with immutable source IDs; originals preserved."""
-
 import argparse
 import asyncio
 import json

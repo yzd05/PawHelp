@@ -1,5 +1,3 @@
-"""One trusted registry for built-in and discovered tools."""
-
 from __future__ import annotations
 
 import re
@@ -49,7 +47,6 @@ class ToolSpec:
 
 
 class ToolRegistry:
-    """Registration is a trusted local action; MCP metadata never grants rights."""
 
     def __init__(
         self,

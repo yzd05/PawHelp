@@ -1,9 +1,3 @@
-"""Background sidebar titles: generated once, never awaited by a turn.
-
-A short first question is its own title. Longer ones get a model-compressed
-title. Any failure leaves the column empty, so the list shows the first question.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -24,7 +18,6 @@ logger = logging.getLogger(__name__)
 
 TITLE_MAX_CHARS = 12
 TITLE_TIMEOUT_SECONDS = 20
-# Order numbers, phones and tracking numbers do not belong in a sidebar title.
 _IDENTIFIER = re.compile(r"\d{4,}")
 _STRIP = re.compile(r"[\"'“”‘’「」『』《》【】()（）\[\]<>.,;:!?。，、；：！？…·~～—\-]+")
 
@@ -35,7 +28,6 @@ TITLE_PROMPT_TEMPLATE = """把顾客发给「{shop_name}」店铺客服的问题
 
 
 def render_title_prompt(shop_name: str) -> str:
-    """Safely inject shop_name into the title compression prompt without str.format."""
 
     safe_shop = shop_name.strip() or "本店"
     return TITLE_PROMPT_TEMPLATE.replace("{shop_name}", safe_shop)
@@ -53,7 +45,6 @@ def clean_title(text: str) -> str:
 
 
 def direct_title(question: str) -> str | None:
-    """A short question needs no model call; identifiers still go to the model."""
 
     title = clean_title(question)
     return title if 0 < len(title) <= TITLE_MAX_CHARS and not _IDENTIFIER.search(title) else None

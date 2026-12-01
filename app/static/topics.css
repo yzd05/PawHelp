@@ -1,11 +1,9 @@
-/* Buyer consultation hotspot & classifier acceptance pages (Soft Neo-Brutalist Comic — de-noised spotlight).
-   Shell and tokens come from theme.css + console.css + operations.css. */
 .topics-page { --positive: #3f6212; --negative: var(--danger); }
 .topics-page #content { min-width: 0; }
 .topics-page #status { margin: 10px 0 18px; color: var(--muted); font: 700 12px/1.6 var(--font-mono); }
 .topics-page h3, .topics-page p, .topics-page td { overflow-wrap: anywhere; }
 
-/* Sub navigation and link buttons */
+
 .topics-page .topic-subnav, .topic-category-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; }
 .topics-page .topic-subnav a, .topic-category-tabs a, .topic-action {
   display: inline-flex; align-items: center; min-height: 36px; padding: 0 14px; border: var(--line);
@@ -22,7 +20,7 @@
 .topics-page .topic-page-actions p { margin: 0; }
 .topics-page .topic-reset { padding: 8px 4px; font-size: 13px; font-weight: 700; text-underline-offset: 4px; }
 
-/* Metric cards (spotlight first card, clean paper supporting cards) */
+
 .topics-page .topic-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; margin: 0 0 22px; }
 .topics-page .topic-cards article { min-width: 0; margin: 0; padding: 16px 18px; border: var(--line); background: var(--surface); box-shadow: var(--shadow); }
 .topics-page .topic-cards article:first-child { background: var(--sky-soft); }
@@ -30,7 +28,7 @@
 .topics-page .topic-value { margin: 10px 0 8px; overflow-wrap: anywhere; font: 800 clamp(22px, 2.2vw, 28px)/1.2 var(--font-mono); font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
 .topics-page .topic-cards small { display: block; line-height: 1.6; }
 
-/* Search & Filter bar */
+
 .topics-page search { display: block; }
 .topics-page .topic-filterbar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px; margin: 16px 0; padding: 16px; border: 2px solid var(--rule); background: var(--bg); }
 .topics-page .topic-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; font-size: 13px; font-weight: 700; }
@@ -40,7 +38,7 @@
 .topics-page .topic-checkbox { display: flex; align-items: center; gap: 8px; min-height: 38px; font-size: 13px; font-weight: 700; cursor: pointer; }
 .topics-page .topic-checkbox input { width: 16px; height: 16px; margin: 0; }
 
-/* Hotspot distribution bars (spotlight #1 in pink, #2-#3 in sky, long-tail in soft sky) */
+
 .topics-page .topic-distribution-row { margin: 0; padding: 0; border: 0; border-bottom: 2px solid var(--rule); }
 .topics-page .topic-overview-row { display: grid; grid-template-columns: 156px minmax(0, 1fr) 108px 72px; align-items: center; gap: 14px; padding: 14px 0; list-style: none; cursor: pointer; }
 .topics-page .topic-overview-row::-webkit-details-marker { display: none; }
@@ -64,7 +62,7 @@
 .topic-samples p { margin: 0; }
 .topic-samples ul { margin: 0 0 14px; padding-left: 20px; line-height: 1.8; }
 
-/* Clean comic callouts & sticker tags */
+
 .topics-page .topic-notice {
   margin: 16px 0;
   padding: 10px 14px;
@@ -84,7 +82,7 @@
 .topic-tag.warning, .topic-tag.extra { background: var(--amber-soft); }
 .topic-tag.neutral { border-color: var(--rule); background: var(--bg); color: var(--muted); }
 
-/* Buyer Question & Error Review Cards */
+
 .topic-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin: 12px 0; color: var(--muted); font-size: 12px; }
 .topics-page .topic-question, .topics-page .topic-error-card {
   container-type: inline-size;
@@ -125,7 +123,7 @@
 .topic-pagination + details, .topics-page #countPolicy { margin-top: 16px; }
 .topics-page .policy-fold { padding: 12px 16px; border: 2px solid var(--rule); background: var(--surface); }
 
-/* Model Evaluation Report */
+
 .topic-two-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 14px 0 20px; }
 .topics-page .topic-two-columns article { min-width: 0; margin: 0; padding: 16px 18px; border: var(--line); background: var(--surface); box-shadow: var(--shadow-sm); }
 .topics-page .topic-two-columns article:first-child { background: var(--lime-soft); }
@@ -171,7 +169,7 @@
 .topic-scan-row.selected .topic-fill { background: var(--lime); }
 .topics-page .topic-scan-row .topic-track { height: 14px; }
 
-/* Folded technical sections */
+
 .topics-page .topic-technical { margin: 0 0 28px; padding: 0; border: var(--line); background: var(--surface); box-shadow: var(--shadow-lg); }
 .topics-page .topic-technical > summary { padding: 18px 24px; font-size: 18px; font-weight: 800; }
 .topics-page .topic-technical[open] > summary { border-bottom: 2px solid var(--rule); }

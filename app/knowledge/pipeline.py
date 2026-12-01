@@ -1,4 +1,3 @@
-"""Shared bounded retrieval and two-stage evidence gate for chat and evaluation."""
 import asyncio
 from dataclasses import dataclass, replace
 import re
@@ -10,7 +9,6 @@ from app.knowledge.confidence import EvidenceGate
 from app.knowledge.evidence import EvidenceSufficiencyChecker
 from app.knowledge.search import RetrievalResult, RetrievalStrategy
 
-# Avoid splitting single-intent questions containing bare "和/与" noun phrases.
 _COMPOUND_QUESTION_RE = re.compile(
     r"[;；]"
     r"|[?？]\s*\S"
@@ -64,7 +62,6 @@ class KnowledgeEvidencePipeline:
                 for i, m in enumerate(matches, 1)]
 
     async def gather(self, question, *, extra_queries=(), **options):
-        """Split, retrieve and merge: exactly the evidence the gate scores. Calibration collects it here."""
         parts = await self.splitter.split(question)
         queries = list(dict.fromkeys([*parts, question, *extra_queries]))[:8]
         retrieve_many = getattr(self.search, "retrieve_many", None)
@@ -84,7 +81,6 @@ class KnowledgeEvidencePipeline:
             for match in result.matches:
                 if match.chunk.id not in by_id or match.score > by_id[match.chunk.id].score:
                     by_id[match.chunk.id] = match
-        # Reserve each subquery's first candidate before filling by global score.
         selected = {}
         for result in results[:len(parts)]:
             if result.matches and len(selected) < self.top_k:

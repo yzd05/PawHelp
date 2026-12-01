@@ -1,5 +1,3 @@
-"""Hybrid retrieval behavior at the Milvus-to-MySQL authority seam."""
-
 from types import SimpleNamespace
 
 from app.database.models import KnowledgeChunk
@@ -128,8 +126,6 @@ async def test_rerank_score_below_threshold_is_not_confident(mysql_session) -> N
 
 
 async def test_guessed_category_and_type_do_not_narrow_recall(mysql_session) -> None:
-    """A planner cannot know which document type holds a fact, so its guess
-    must not hide policies and manuals behind a FAQ-only Milvus filter."""
 
     row = KnowledgeChunk(
         category="积分与优惠券细则",

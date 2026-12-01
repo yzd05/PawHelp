@@ -1,9 +1,3 @@
-"""Persist suggested workflow actions on assistant messages.
-
-Revision ID: 0004_workflow_suggested_actions
-Revises: 0003_knowledge_source_tracking
-"""
-
 from collections.abc import Sequence
 
 from alembic import op

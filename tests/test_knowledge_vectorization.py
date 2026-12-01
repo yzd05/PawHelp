@@ -1,5 +1,3 @@
-"""Recovery behavior at the MySQL-to-Milvus vectorization seam."""
-
 from types import SimpleNamespace
 
 import pytest

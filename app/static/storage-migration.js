@@ -26,7 +26,6 @@
       if (sourceValue !== null && targetValue !== null && sourceValue !== targetValue) throw new Error("检测到两份不同的本地会话身份，已停止自动合并。请勿清除浏览器数据。");
       return {source: rule.source, target: rule.target, sourceValue, targetValue};
     });
-    // Validate everything before mutation and retain a same-origin rollback copy.
     storage.setItem(backupKey, JSON.stringify({id: policy.id, changes}));
     try {
       for (const row of changes) {
@@ -40,7 +39,7 @@
         try {
           if (row.sourceValue !== null) storage.setItem(row.source, row.sourceValue);
           if (row.targetValue === null) storage.removeItem(row.target); else storage.setItem(row.target, row.targetValue);
-        } catch { /* The durable local backup remains available for manual recovery. */ }
+        } catch {  }
       }
       throw new Error("本地会话迁移未完成，请勿清除浏览器数据，请联系维护人员。");
     }

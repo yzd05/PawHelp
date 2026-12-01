@@ -1,5 +1,3 @@
-"""Offline unit and integration tests for topics, RAG dual-write hardening, Alembic, and eval runtime."""
-
 from __future__ import annotations
 
 import asyncio
@@ -79,11 +77,6 @@ def _make_settings(**overrides: object) -> Settings:
     return Settings(**defaults)
 
 
-# ---------------------------------------------------------------------------
-# 1. Offline Topic Classifier Domain (app/topics/*)
-# ---------------------------------------------------------------------------
-
-
 def test_taxonomy_contracts_and_validation() -> None:
     assert len(TOPIC_NAMES) == 17
     assert TOPIC_NAMES[-1] == "其他"
@@ -121,12 +114,10 @@ def test_exclusive_run_blocks_live_pid_and_recovers_stale_dead_pid(tmp_path: Pat
     lock_path = tmp_path / "jobs" / "classify.lock"
     lock_path.parent.mkdir(parents=True)
 
-    # Stale lock written by a dead PID must be automatically recovered.
     lock_path.write_text("999999999", encoding="utf-8")
     with exclusive_run(lock_path):
         assert lock_path.exists()
         assert int(lock_path.read_text(encoding="utf-8")) == os.getpid()
-        # Re-entering while held by current live PID must raise FileExistsError.
         with pytest.raises(FileExistsError):
             with exclusive_run(lock_path):
                 pass
@@ -140,7 +131,6 @@ def test_paid_budget_reserves_finishes_and_enforces_hard_cap(tmp_path: Path) -> 
         PaidBudget(tmp_path / "zero.json", limit=0)
 
     budget_file = tmp_path / "budget.json"
-    # Pre-seed a stale lock to prove PaidBudget recovers from crashed runs too.
     budget_file.with_suffix(".lock").write_text("999999999", encoding="utf-8")
 
     budget = PaidBudget(budget_file, limit=2)
@@ -172,9 +162,9 @@ def test_topic_metrics_and_threshold_selection() -> None:
     assert labels_from_scores(zeros, 0.5) == ["其他"]
 
     multi = [0.1] * len(TOPIC_NAMES)
-    multi[0] = 0.85  # 退换货
-    multi[1] = 0.65  # 物流
-    multi[-1] = 0.99  # 其他 is ignored when a specific label crosses threshold
+    multi[0] = 0.85
+    multi[1] = 0.65
+    multi[-1] = 0.99
     assert labels_from_scores(multi, 0.5) == ["退换货", "物流"]
 
     with pytest.raises(ValueError):
@@ -197,7 +187,7 @@ def test_topic_metrics_and_threshold_selection() -> None:
     scanned = scan_threshold(expected, score_rows)
     assert scanned["selection_split"] == "validation_only"
     assert scanned["chosen"]["micro_f1"] == 1.0
-    assert scanned["chosen"]["threshold"] == 0.7  # filters out 0.65 FP on row 0 and keeps 0.7 TP on row 1
+    assert scanned["chosen"]["threshold"] == 0.7
 
 
 def test_acceptance_reports_projection_staleness_and_redaction(tmp_path: Path) -> None:
@@ -384,7 +374,6 @@ async def test_topic_router_admin_token_local_header_and_configurable_service_ur
     app.state.settings = settings
     app.include_router(topic_router(None, tmp_path))
 
-    # 1) Remote client without token -> 503 when ADMIN_TOKEN is unset; 401/200 when ADMIN_TOKEN is configured.
     async with AsyncClient(
         transport=ASGITransport(app=app, client=("192.168.1.25", 4321)),
         base_url="http://localhost:8000",
@@ -400,7 +389,6 @@ async def test_topic_router_admin_token_local_header_and_configurable_service_ur
         assert (
             await remote.get("/api/topics/distribution", headers={"X-Admin-Token": "wrong"})
         ).status_code == 401
-        # Dual-header console request from LAN/container: X-Admin-Token takes precedence over X-PawHelp-Local-Admin!
         assert (
             await remote.get(
                 "/api/topics/distribution",
@@ -419,15 +407,12 @@ async def test_topic_router_admin_token_local_header_and_configurable_service_ur
         assert ok_dist.json()["total"] == 2
         assert ok_dist.json()["taxonomy_hash"] == TAXONOMY_HASH
 
-        # Service health endpoint uses configured topic_service_url
         svc = await remote.get(
             "/api/acceptance/service", headers={"X-Admin-Token": "secret-topic-admin"}
         )
         assert svc.status_code == 200 and svc.json()["online"] is True
         assert requested_urls == ["http://127.0.0.1:19110/healthz"]
 
-    # 2) Loopback same-origin works with X-PawHelp-Local-Admin: 1 when no X-Admin-Token is sent,
-    #    and explicitly rejects a forged X-Admin-Token even on loopback.
     local_headers = {
         "X-PawHelp-Local-Admin": "1",
         "Origin": "http://localhost:8000",
@@ -454,11 +439,6 @@ async def test_topic_router_admin_token_local_header_and_configurable_service_ur
         assert payload["total"] == 1
         assert "<电话>" in payload["items"][0]["text"]
         assert "13800138000" not in payload["items"][0]["raw_text"]
-
-
-# ---------------------------------------------------------------------------
-# 2. Milvus Schema, Poison-Pill Isolation, Tombstones & Flywheel Hardening
-# ---------------------------------------------------------------------------
 
 
 def test_milvus_schema_byte_limits_legacy_recreate_and_delete_flush() -> None:
@@ -522,10 +502,9 @@ def test_milvus_schema_byte_limits_legacy_recreate_and_delete_flush() -> None:
         def flush(self, *, collection_name: str) -> None:
             self.events.append("flush")
 
-    # Empty legacy collection is dropped and recreated with expanded UTF-8 byte capacities.
     store = MilvusKnowledgeStore("http://milvus.invalid")
     client = RecordingMilvusClient(has_existing=True, live_rows=0)
-    store._client = client  # type: ignore[assignment]
+    store._client = client
     store.ensure_collection()
 
     assert "drop" in client.events and "create" in client.events
@@ -533,17 +512,15 @@ def test_milvus_schema_byte_limits_legacy_recreate_and_delete_flush() -> None:
     assert client.schema.fields["section_path"] == MAX_SECTION_PATH_BYTES == 2048
     assert client.schema.fields["text"] == MAX_TEXT_BYTES == 65535
 
-    # delete() explicitly flushes for read-after-delete consistency.
     client.events.clear()
     store.delete(["42", "43"])
     assert client.events == ["delete:42,43", "flush"]
 
-    # Oversized UTF-8 text raises ValueError deterministically before hitting Milvus RPC.
     with pytest.raises(ValueError, match="exceeds max_length"):
         store.upsert(
             ["1"],
             [[0.0] * VECTOR_DIMENSION],
-            ["超" * 25000],  # 75,000 UTF-8 bytes > 65,535
+            ["超" * 25000],
             [{"category": "售后", "content_type": "faq", "section_path": "退货"}],
         )
 
@@ -652,8 +629,6 @@ async def test_vectorize_pending_isolates_poison_pill_and_reconcile_cleans_tombs
         nonlocal commits
         commits += 1
 
-    # Batch size 2: [poison #1, healthy #2] triggers single-row fallback, then [#3] succeeds,
-    # and deleting tombstone #4 is NEVER resurrected!
     completed = await vectorize_pending(
         repo,
         SimpleNamespace(embed=lambda texts: [[0.0] * VECTOR_DIMENSION for _ in texts]),
@@ -670,9 +645,8 @@ async def test_vectorize_pending_isolates_poison_pill_and_reconcile_cleans_tombs
     ]
     assert dual_write_is_consistent({"failed": 1, "done": 2, "deleting": 1}, len(store.vectors)) is False
 
-    # Bidirectional reconciliation deletes tombstone #4 (both Milvus & MySQL) AND orphan "999" in Milvus!
     repaired = await reconcile_missing_vectors(repo, store, commit, batch_size=2)
-    assert repaired == 2  # tombstone #4 + orphan #999
+    assert repaired == 2
     assert [r.id for r in rows] == [1, 2, 3]
     assert set(store.vectors) == {"2", "3"}
 
@@ -687,7 +661,6 @@ async def test_flywheel_section_path_truncation_byte_guard_and_deleted_chunk_rec
     with pytest.raises(ValueError, match="UTF-8"):
         validate_approved_answer_bytes("普通问题", "答" * (MAX_APPROVED_ANSWER_BYTES // 3 + 10))
 
-    # Build an in-memory SQLite database for ReviewQueue + KnowledgeChunk recovery testing.
     engine = create_async_engine("sqlite+aiosqlite:///:memory:")
     meta = MetaData()
     Table(
@@ -775,7 +748,6 @@ async def test_flywheel_section_path_truncation_byte_guard_and_deleted_chunk_rec
         first_chunk_id = approved["published_chunk_id"]
         assert approved["publication_status"] == "已同步"
 
-        # Simulate operator deleting the published chunk in Knowledge Console (SET NULL).
         async with sessions() as s, s.begin():
             await KnowledgeRepository(s).delete_ids([first_chunk_id])
             rq = await s.get(ReviewQueue, review_id)
@@ -784,14 +756,12 @@ async def test_flywheel_section_path_truncation_byte_guard_and_deleted_chunk_rec
         before_recover = await flywheel.detail(review_id)
         assert before_recover["publication_status"] == "待同步"
 
-        # Clicking publish() recreates the missing KnowledgeChunk and syncs cleanly without 409 deadlock!
         recovered = await flywheel.publish(review_id)
         assert recovered["publication_status"] == "已同步"
         assert recovered["published_chunk_id"] is not None
         assert recovered["published_chunk_id"] != first_chunk_id
         assert recovered["publication_error"] is None
 
-        # Deleting the recreated chunk also allows review() to re-approve with revised text instead of 409 deadlock!
         second_chunk_id = recovered["published_chunk_id"]
         async with sessions() as s, s.begin():
             await KnowledgeRepository(s).delete_ids([second_chunk_id])
@@ -803,11 +773,6 @@ async def test_flywheel_section_path_truncation_byte_guard_and_deleted_chunk_rec
         assert reapproved["published_chunk_id"] != second_chunk_id
     finally:
         await engine.dispose()
-
-
-# ---------------------------------------------------------------------------
-# 3. EvidenceGate Fingerprint Decoupling, mtime Cache & Multi-Query Reranking
-# ---------------------------------------------------------------------------
 
 
 def test_committed_evidence_calibration_works_across_any_chat_model_and_caches_disk_reads(
@@ -831,7 +796,6 @@ def test_committed_evidence_calibration_works_across_any_chat_model_and_caches_d
         assert decision.threshold == pytest.approx(0.174)
         assert decision.accepted is True
 
-    # Verify st_mtime cache avoids re-reading disk on subsequent checks.
     read_calls = 0
     real_read_text = Path.read_text
 
@@ -872,9 +836,6 @@ async def test_question_splitter_skips_bare_conjunctions_and_pipeline_deduplicat
     assert await splitter.split(compound) == ["拆封猫砂还能退吗？", "人工客服入口在哪里？"]
     assert calls == [compound]
 
-    # Build 30 hydrated chunks to verify:
-    # 1) single query caps reranker input to rerank_input_limit=20 (not 30)
-    # 2) multi-query gather() deduplicates chunk IDs across subqueries and calls reranker ONCE!
     chunks = {
         str(i): KnowledgeChunk(
             id=i,
@@ -919,10 +880,10 @@ async def test_question_splitter_skips_bare_conjunctions_and_pipeline_deduplicat
             return [(str(i), 0.9) for i in range(1, 31)]
 
     search = HybridKnowledgeSearch(
-        lambda: DummySession(),  # type: ignore[arg-type]
-        CountingEmbedder(),  # type: ignore[arg-type]
-        OverlappingStore(),  # type: ignore[arg-type]
-        CountingReranker(),  # type: ignore[arg-type]
+        lambda: DummySession(),
+        CountingEmbedder(),
+        OverlappingStore(),
+        CountingReranker(),
         IdentityQueryUnderstanding(),
         rerank_limit=10,
         rerank_input_limit=20,
@@ -930,7 +891,7 @@ async def test_question_splitter_skips_bare_conjunctions_and_pipeline_deduplicat
 
     single_res = await search.retrieve("普通单句问题", limit=5)
     assert len(single_res.matches) == 5
-    assert len(rerank_batches[-1]) == 20  # capped at rerank_input_limit=20 instead of 30
+    assert len(rerank_batches[-1]) == 20
 
     embed_batches.clear()
     rerank_batches.clear()
@@ -942,16 +903,10 @@ async def test_question_splitter_skips_bare_conjunctions_and_pipeline_deduplicat
         top_k=5,
     )
     merged = await pipeline.retrieve(compound)
-    assert len(embed_batches) == 1 and len(embed_batches[0]) == 3  # 2 subquestions + original query batched once
-    assert len(rerank_batches) == 1  # single converged rerank call!
-    assert len(rerank_batches[0]) == len(set(rerank_batches[0])) <= 20  # zero duplicate chunk IDs!
-    # Chunk 10 (top hit of subquery 2) is reserved in final Top-5 alongside subquery 1's top hits.
+    assert len(embed_batches) == 1 and len(embed_batches[0]) == 3
+    assert len(rerank_batches) == 1
+    assert len(rerank_batches[0]) == len(set(rerank_batches[0])) <= 20
     assert 10 in [m.chunk.id for m in merged.result.matches]
-
-
-# ---------------------------------------------------------------------------
-# 4. Consistency Checks, Active-Session Mining Filter, UTC, Orders & Alembic
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -1035,8 +990,6 @@ async def test_knowledge_admin_intra_batch_conflict_overview_file_count_and_sqli
             await conn.run_sync(meta.create_all)
         sessions = async_sessionmaker(engine, expire_on_commit=False)
 
-        # Empty Milvus search: consistency checker must still catch unvectorized pending chunks
-        # AND intra-batch conflicting candidates!
         class EmptySearch:
             async def retrieve(self, query, **kwargs):
                 return SimpleNamespace(matches=[])
@@ -1062,22 +1015,20 @@ async def test_knowledge_admin_intra_batch_conflict_overview_file_count_and_sqli
         embedder = SimpleNamespace(embed=lambda texts: [[0.1] * VECTOR_DIMENSION for _ in texts])
         service = KnowledgeAdminService(
             sessions,
-            embedder,  # type: ignore[arg-type]
-            store,  # type: ignore[arg-type]
-            EmptySearch(),  # type: ignore[arg-type]
+            embedder,
+            store,
+            EmptySearch(),
             documents_root=tmp_path,
             vectorize_batch_size=16,
             consistency_checker=checker,
         )
 
-        # create_manual synchronously vectorizes the new manual entry.
         created = await service.create_manual(
             ManualKnowledgeRequest(category="运费", questions="猫砂多少包邮", answer="满 99 元包邮。")
         )
         assert created.vectorize_status == "done"
         assert str(created.id) in stored_vectors
 
-        # Even if a row is still pending (unvectorized), assert_consistent sees it via list_unvectorized!
         async with sessions() as s, s.begin():
             s.add(
                 KnowledgeChunk(
@@ -1092,7 +1043,6 @@ async def test_knowledge_admin_intra_batch_conflict_overview_file_count_and_sqli
         with pytest.raises(KnowledgeConflictError):
             await service.assert_consistent("猫窝能机洗吗", "严禁机洗，只能干洗。")
 
-        # Intra-batch conflict inside ingest_markdown: second section conflicts with first section in same upload!
         ingest_res = await service.ingest_markdown(
             MarkdownKnowledgeRequest(
                 markdown="# 充电说明\n\n## 猫砂盆续航时间\n\n续航为 15 天。\n\n## 猫砂盆续航多久\n\n续航只有 3 天。",
@@ -1103,11 +1053,9 @@ async def test_knowledge_admin_intra_batch_conflict_overview_file_count_and_sqli
         assert ingest_res.inserted == 1
         assert ingest_res.skipped_conflicts == 1
 
-        # overview() counts files without reading or chunking Markdown contents.
         ov = await service.overview()
         assert ov.materials == 1
 
-        # Conversation mining skips active short "进行中" conversation, mines "已结束" conversation.
         async with sessions() as s, s.begin():
             active_conv = Conversation(user_id="u1", status="进行中")
             ended_conv = Conversation(user_id="u2", status="已结束")
@@ -1148,7 +1096,6 @@ async def test_mysql_utc_connect_arg_and_order_data_single_transaction_cache(mon
     create_async_engine_from_settings(_make_settings(database_url="sqlite+aiosqlite:///:memory:"))
     assert captured_kwargs[-1][1]["connect_args"] == {}
 
-    # OrderData caches initialized user_id so subsequent reads open 1 transaction instead of 2.
     begins = 0
     seed_calls = 0
 
@@ -1195,14 +1142,13 @@ async def test_mysql_utc_connect_arg_and_order_data_single_transaction_cache(mon
 
     monkeypatch.setattr("app.services.orders.OrderRepository", FakeOrderRepo)
     factory = FakeSessionFactory()
-    orders = OrderData(factory)  # type: ignore[arg-type]
+    orders = OrderData(factory)
 
     assert await orders.list_orders("user-a") == [{"order_id": "1001"}]
-    assert (seed_calls, begins) == (1, 2)  # first access: 1 seed tx + 1 read tx
+    assert (seed_calls, begins) == (1, 2)
 
-    # Subsequent reads (even via a new OrderData wrapper over the same factory) open ONLY 1 read tx!
     assert await orders.get_order("user-a", "1001") == {"order_id": "1001"}
-    assert await OrderData(factory).get_logistics("user-a", order_id="1001") == {  # type: ignore[arg-type]
+    assert await OrderData(factory).get_logistics("user-a", order_id="1001") == {
         "order_id": "1001",
         "trace": [],
     }
@@ -1236,16 +1182,10 @@ def test_alembic_offline_sql_succeeds_without_llm_keys_and_emits_frozen_ddl() ->
     assert "DROP TABLE faq" in sql
 
 
-# ---------------------------------------------------------------------------
-# 5. Evaluation Engine Model Reuse, Singleflight Planner & Symmetric k
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_evaluation_reuses_injected_models_deduplicates_planner_and_aligns_metric_k(
     monkeypatch, tmp_path: Path
 ) -> None:
-    # 1) CachedQueryPlanner singleflight under concurrent strategy calls
     delegate_calls = 0
 
     class SlowPlanner:
@@ -1260,13 +1200,10 @@ async def test_evaluation_reuses_injected_models_deduplicates_planner_and_aligns
     assert delegate_calls == 1
     assert all(p.normalized_query == "同一问题" for p in plans)
 
-    # 2) Symmetric k=5 truncation on both reciprocal_rank and group_retrieval_scores
     assert reciprocal_rank([10, 20, 30, 40, 50, 99], [99], k=5) == 0.0
     assert reciprocal_rank([10, 20, 30, 40, 50, 99], [99]) == pytest.approx(1 / 6)
     assert group_retrieval_scores([10, 20, 30, 40, 50, 99], [(99,)], k=5) == (0.0, 0.0)
 
-    # 3) run_retrieval_evaluation reuses injected embedder/reranker/vector_store/session_factory
-    # without instantiating duplicate BGE models or disposing caller's engine.
     monkeypatch.setattr(
         "app.evaluation.runtime.build_embedder",
         lambda *a, **kw: (_ for _ in ()).throw(AssertionError("must reuse injected embedder")),
@@ -1317,7 +1254,7 @@ async def test_evaluation_reuses_injected_models_deduplicates_planner_and_aligns
             query="多久退款",
             query_type="A_policy",
             difficulty="easy",
-            relevant_chunk_ids=[6],  # placed at rank 6 -> outside Top-5 for ALL strategies!
+            relevant_chunk_ids=[6],
             expected_points=["三天内退款"],
             reference_answer="三天内退款",
             expected_answerable=True,
@@ -1345,13 +1282,12 @@ async def test_evaluation_reuses_injected_models_deduplicates_planner_and_aligns
         tmp_path / "out",
         generate_answers=False,
         normalize_queries=False,
-        embedder=injected_embedder,  # type: ignore[arg-type]
-        reranker=injected_reranker,  # type: ignore[arg-type]
-        vector_store=injected_store,  # type: ignore[arg-type]
-        session_factory=lambda: InjectedSession(),  # type: ignore[arg-type]
+        embedder=injected_embedder,
+        reranker=injected_reranker,
+        vector_store=injected_store,
+        session_factory=lambda: InjectedSession(),
     )
     assert json_path.is_file() and md_path.is_file()
-    # Rank-6 hit is symmetrically excluded from Top-5 Recall@5 and MRR@5 across all four strategies.
     for strategy_name in ("dense", "bm25", "hybrid", "hybrid_rerank"):
         metrics = report["strategies"][strategy_name]
         assert metrics["recall_at_k"] == 0.0

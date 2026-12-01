@@ -1,5 +1,3 @@
-"""Run dense/BM25/hybrid/reranked retrieval and grounded-answer evaluation."""
-
 import argparse
 import asyncio
 from pathlib import Path

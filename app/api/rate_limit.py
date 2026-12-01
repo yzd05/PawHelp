@@ -1,5 +1,3 @@
-"""Bounded in-memory rate limiting and daily budget circuit breaker for public demos."""
-
 from collections import OrderedDict, deque
 from collections.abc import Callable
 from ipaddress import ip_address
@@ -13,11 +11,6 @@ _MAX_TRACKED_IPS = 4096
 
 
 def extract_client_ip(request: Request, *, trust_proxy_headers: bool = False) -> str:
-    """Resolve caller IP, trusting X-Forwarded-For only behind a configured proxy.
-
-    The trusted proxy appends the real peer address last; earlier entries are
-    client-supplied and can be forged, so only the rightmost valid entry counts.
-    """
 
     if trust_proxy_headers:
         forwarded = request.headers.get("x-forwarded-for", "")
@@ -41,7 +34,6 @@ def extract_client_ip(request: Request, *, trust_proxy_headers: bool = False) ->
 
 
 class ChatRateLimiter:
-    """Protect public LLM chat routes with per-IP windows and a global daily cap."""
 
     def __init__(
         self,
@@ -79,7 +71,6 @@ class ChatRateLimiter:
         return max(1, remaining)
 
     def check_and_consume(self, request: Request) -> None:
-        """Raise HTTP 429 before invoking paid models when any configured quota is full."""
 
         if not self.enabled:
             return

@@ -1,4 +1,3 @@
-"""Operations HTTP seam: no database, no model, and no real mutations."""
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock

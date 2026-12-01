@@ -1,5 +1,3 @@
-"""Structured generation-time evidence sufficiency check."""
-
 import json
 from collections.abc import Sequence
 from typing import Literal, Protocol
@@ -17,14 +15,12 @@ class EvidenceDecision(BaseModel):
 
 
 class JudgedDecision(EvidenceDecision):
-    """A decision plus who made it; kept out of the LLM's output schema."""
 
     judge: Literal["llm", "jev"] = "llm"
     jev: dict | None = None
 
 
 def evidence_payload(question: str, evidence: Sequence[dict[str, object]]) -> str:
-    """The exact payload every sufficiency judge reads."""
     return json.dumps(
         {"question": question, "evidence": list(evidence)},
         ensure_ascii=False,
@@ -43,7 +39,6 @@ class StructuredOutputModel(Protocol):
 
 
 class EvidenceSufficiencyChecker:
-    """Ask the model once whether retrieved evidence can safely answer."""
 
     def __init__(self, model: StructuredOutputModel, *, method: str) -> None:
         self._model = model

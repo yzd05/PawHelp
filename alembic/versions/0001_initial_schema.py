@@ -1,9 +1,3 @@
-"""Create the approved commerce and knowledge schema.
-
-Revision ID: 0001_initial_schema
-Revises: None
-"""
-
 from collections.abc import Sequence
 
 from alembic import op

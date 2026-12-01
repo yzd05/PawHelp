@@ -1,5 +1,3 @@
-"""Lazy local bge-reranker-v2-m3 adapter."""
-
 from collections.abc import Sequence
 from dataclasses import dataclass
 from threading import Lock
@@ -16,7 +14,6 @@ class RerankedChunk:
 
 
 class BgeReranker:
-    """Score query/passage pairs locally and return descending Top-K results."""
 
     def __init__(
         self,
@@ -53,7 +50,6 @@ class BgeReranker:
         return self._model
 
     def warm(self) -> None:
-        """Load weights and score one pair so the first query skips CUDA start-up."""
 
         with self._inference_lock:
             self._load().compute_score([["预热", "预热"]], normalize=True)
@@ -70,8 +66,6 @@ class BgeReranker:
             if key not in seen_ids:
                 seen_ids.add(key)
                 unique_chunks.append(chunk)
-        # Loading once is not enough: compute_score also mutates model tensors.
-        # Serialize the full call across parallel queries and chat requests.
         with self._inference_lock:
             scores = self._load().compute_score(
                 [[query, vector_text(chunk)] for chunk in unique_chunks],

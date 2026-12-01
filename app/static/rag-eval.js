@@ -10,7 +10,6 @@
     try {
       payload = await response.json();
     } catch (_) {
-      /* keep fallback */
     }
     const detail = payload?.detail;
     if (typeof detail === "string") return detail;

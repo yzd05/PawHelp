@@ -1,12 +1,3 @@
-"""Does Jev flag wrong intent decisions better than the LLM's self-reported confidence? (paid; not run in CI)
-
-The LLM classifies every case in evals/intent_jev_cases.jsonl several times through the served
-classify_intent. Jev answers one Choice question per case over the ten intents. A review rule
-asks the customer to clarify when the intent is 其他 or a score falls below a threshold; the
-score is the LLM's confidence or Jev's probability for the LLM's chosen intent. Thresholds are
-chosen on the train split only and compared with the current rule on the fixed validation split.
-"""
-
 import argparse
 import asyncio
 from datetime import date
@@ -25,7 +16,6 @@ ROOT = Path(__file__).resolve().parents[1]
 CASES = ROOT / "evals" / "intent_jev_cases.jsonl"
 OUT_DIR = ROOT / "reports" / "jev-intent"
 JEV_QUESTION = "intent"
-# English: Jev is trained mostly on English. Keys are mapped back to the served Chinese labels.
 JEV_INTENTS = {
     "logistics": ("物流", "Where a parcel is or how its delivery is progressing, or general carrier and delivery-time questions."),
     "order": ("订单", "Placing, checking, changing or cancelling an order, or an order's payment status."),
@@ -52,7 +42,6 @@ def load_cases(path: Path = CASES) -> list[dict]:
 
 
 def outcome(case: dict, intent: str, flagged: bool) -> str:
-    """What the customer gets: clarify is right only for 其他 cases, serving is right only with an accepted intent."""
     if flagged:
         return "ok" if "其他" in case["intents"] else "clarified_clear"
     return "ok" if intent in case["intents"] else "served_wrong"
@@ -68,13 +57,11 @@ def errors(runs: list[dict], score: str, threshold: float) -> dict:
 
 
 def choose_threshold(runs: list[dict], score: str) -> float:
-    """Fewest train errors; ties prefer fewer wrong answers served, then the lower threshold."""
     candidates = sorted({0.0, 1.000001, *(run[score] for run in runs)})
     return min(candidates, key=lambda t: (sum(errors(runs, score, t).values()), errors(runs, score, t)["served_wrong"], t))
 
 
 def signal_auc(runs: list[dict], score: str) -> dict:
-    """How well a score separates right from wrong intents among decisions the rule could still flag."""
     rows = [{"p_yes": run[score], "label": run["intent"] in run["case"]["intents"]} for run in runs if run["intent"] != "其他"]
     metrics = probability_metrics(rows)
     return {"runs": metrics["cases"], "wrong": metrics["negatives"], "auc": metrics["auc"] if metrics["negatives"] else None}
@@ -156,7 +143,7 @@ async def jev_choice(client, question: str, *, model: str, timeout: float) -> di
                 "probabilities": {JEV_INTENTS[key][0]: p for key, p in answer.probabilities.items()},
                 "latency_ms": round((time.perf_counter() - started) * 1000),
                 "input_tokens": getattr(response.usage, "input_tokens", None)}
-    except Exception as error:  # one failed call is a missing score, not a crashed run
+    except Exception as error:
         return {"error": type(error).__name__, "latency_ms": round((time.perf_counter() - started) * 1000)}
 
 

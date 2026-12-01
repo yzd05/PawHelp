@@ -1,10 +1,3 @@
-"""Container entrypoint: migrate, bootstrap knowledge once, then run MCP servers and the app.
-
-All configuration comes from environment variables (platform secrets), never from a baked .env.
-Logs go to stdout so the hosting platform shows them. If any child exits, the container exits
-so the platform restarts it instead of serving a half-working stack.
-"""
-
 import os
 from pathlib import Path
 import signal

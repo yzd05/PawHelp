@@ -1,5 +1,3 @@
-"""Validate, authorize, execute, format and audit at one seam."""
-
 from __future__ import annotations
 
 import asyncio
@@ -31,7 +29,7 @@ class InvalidToolArguments(Exception):
 
 
 class TransientToolError(Exception):
-    """Explicitly retryable transport error, not an empty business result."""
+    pass
 
 
 class ToolExecutionFailed(Exception):

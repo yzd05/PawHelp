@@ -1,5 +1,3 @@
-"""Convert private ORM history into model and browser-safe representations."""
-
 from collections.abc import Mapping, Sequence
 import json
 
@@ -10,7 +8,6 @@ from app.schemas import PublicMessage, PublicSource, PublicToolTrace
 
 
 def to_langchain_messages(rows: Sequence[Message]) -> list[BaseMessage]:
-    """Rebuild the LangChain message types and tool-call correlation metadata."""
 
     result: list[BaseMessage] = []
     for row in rows:
@@ -28,7 +25,6 @@ def to_langchain_messages(rows: Sequence[Message]) -> list[BaseMessage]:
 
 
 def _tool_names_by_id(row: Message) -> dict[str, str]:
-    """Extract only call IDs and registry names from one private assistant row."""
 
     if not isinstance(row.tool_calls, list):
         return {}
@@ -74,12 +70,6 @@ def _public_sources(row: Message, tool_name: str | None) -> list[PublicSource]:
 def to_public_messages(
     rows: Sequence[Message], safe_labels: Mapping[str, str]
 ) -> list[PublicMessage]:
-    """Hydrate only customer text and registry-approved tool badges.
-
-    Tool-call requests and raw tool results are private. A completed safe trace
-    is held until the final customer-facing assistant row, where the browser can
-    render it as a badge beside the resulting answer.
-    """
 
     calls_by_id: dict[str, str] = {}
     pending_traces: list[PublicToolTrace] = []

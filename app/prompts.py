@@ -1,5 +1,3 @@
-"""Server-owned prompt templates."""
-
 from collections.abc import Sequence
 
 from langchain_core.messages import BaseMessage, SystemMessage
@@ -139,14 +137,12 @@ KNOWLEDGE_CONSISTENCY_PROMPT = ChatPromptTemplate.from_messages(
 
 
 def render_customer_service_system_prompt(shop_name: str) -> str:
-    """Safely substitute shop_name without str.format brace parsing."""
 
     safe_shop = shop_name.strip() or "本店"
     return CUSTOMER_SERVICE_SYSTEM_TEMPLATE.replace("{shop_name}", safe_shop)
 
 
 def render_workflow_system_prompt(shop_name: str) -> str:
-    """Render the deduplicated workflow system prompt safely for any shop_name."""
 
     return f"{render_customer_service_system_prompt(shop_name)}\n\n{WORKFLOW_AGENT_RULES}"
 
@@ -154,7 +150,6 @@ def render_workflow_system_prompt(shop_name: str) -> str:
 def render_customer_service_messages(
     shop_name: str, messages: Sequence[BaseMessage]
 ) -> list[BaseMessage]:
-    """Render the server system prompt before the client conversation."""
 
     return [
         SystemMessage(content=render_customer_service_system_prompt(shop_name)),
@@ -163,7 +158,6 @@ def render_customer_service_messages(
 
 
 def render_after_sales_extraction_messages(description: str) -> list[BaseMessage]:
-    """Render the server-owned prompt for one customer description."""
 
     return AFTER_SALES_EXTRACTION_PROMPT.invoke(
         {"description": description}
@@ -171,7 +165,6 @@ def render_after_sales_extraction_messages(description: str) -> list[BaseMessage
 
 
 def render_conversation_knowledge_messages(batch_json: str) -> list[BaseMessage]:
-    """Render one bounded, server-owned conversation-mining request."""
 
     return CONVERSATION_KNOWLEDGE_EXTRACTION_PROMPT.invoke(
         {"batch_json": batch_json}
@@ -179,18 +172,15 @@ def render_conversation_knowledge_messages(batch_json: str) -> list[BaseMessage]
 
 
 def render_query_understanding_messages(query: str) -> list[BaseMessage]:
-    """Render one server-owned standalone retrieval-normalization request."""
 
     return QUERY_UNDERSTANDING_PROMPT.invoke({"query": query}).to_messages()
 
 
 def render_evidence_sufficiency_messages(payload: str) -> list[BaseMessage]:
-    """Render one server-owned evidence sufficiency decision."""
 
     return EVIDENCE_SUFFICIENCY_PROMPT.invoke({"payload": payload}).to_messages()
 
 
 def render_knowledge_consistency_messages(payload: str) -> list[BaseMessage]:
-    """Render one server-owned write-time consistency decision."""
 
     return KNOWLEDGE_CONSISTENCY_PROMPT.invoke({"payload": payload}).to_messages()

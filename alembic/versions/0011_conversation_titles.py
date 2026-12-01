@@ -1,5 +1,3 @@
-"""Short model-generated conversation titles for the sidebar."""
-
 from alembic import context, op
 import sqlalchemy as sa
 
@@ -10,7 +8,6 @@ depends_on = None
 
 
 def upgrade() -> None:
-    # Nullable: existing conversations keep showing their first question.
     if context.is_offline_mode() or "title" not in {
         item["name"] for item in sa.inspect(op.get_bind()).get_columns("conversations")
     }:

@@ -1,5 +1,3 @@
-"""The five bounded business tools available to the model."""
-
 from dataclasses import dataclass
 from datetime import timezone
 import hashlib
@@ -19,7 +17,6 @@ from app.tools.schemas import FAQArgs, LogisticsArgs, OrderArgs, ProductArgs, Ti
 
 @dataclass(frozen=True)
 class ToolRuntime:
-    """Trusted context captured outside model-controlled tool arguments."""
 
     conversation_id: int
     session_factory: async_sessionmaker[AsyncSession]
@@ -31,26 +28,22 @@ class ToolRuntime:
 
 
 def _encode(payload: dict[str, object]) -> str:
-    """Return compact UTF-8-safe JSON suitable for a LangChain ToolMessage."""
 
     return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
 
 
 def _normalized(value: str) -> str:
-    """Collapse incidental whitespace before deriving a deterministic identity."""
 
     return " ".join(value.split()).casefold()
 
 
 def _product_seed(product: str) -> int:
-    """Derive a stable demo seed from the normalized product name."""
 
     digest = hashlib.sha256(f"product-demo:{_normalized(product)}".encode("utf-8")).digest()
     return int.from_bytes(digest[:8], "big")
 
 
 def _ticket_no(conversation_id: int, description: str, ticket_type: str) -> str:
-    """Derive a stable, opaque primary key for one normalized escalation."""
 
     identity = "\x1f".join(
         (_normalized(str(conversation_id)), _normalized(description), _normalized(ticket_type))
@@ -59,7 +52,6 @@ def _ticket_no(conversation_id: int, description: str, ticket_type: str) -> str:
 
 
 def _head_tail_evidence(rows: list[dict[str, object]]) -> list[dict[str, object]]:
-    """Place rank 1/2 at the context edges, then alternate inward."""
 
     left = rows[::2]
     right = list(reversed(rows[1::2]))
@@ -67,7 +59,6 @@ def _head_tail_evidence(rows: list[dict[str, object]]) -> list[dict[str, object]
 
 
 def build_business_tools(runtime: ToolRuntime) -> list[BaseTool]:
-    """Build the exact tool set, closing over trusted runtime-only dependencies."""
 
     orders = runtime.order_data or OrderData(runtime.session_factory)
 
@@ -80,19 +71,21 @@ def build_business_tools(runtime: ToolRuntime) -> list[BaseTool]:
                 raise OrderNotFound("没有找到您的这笔订单")
             return conversation.user_id
 
-    @tool(args_schema=OrderArgs)
+    @tool(
+        args_schema=OrderArgs,
+        description="查询当前用户的订单、商品、金额、签收时间和运单号。查物流时先取 tracking_no，再传给 query_logistics。无运单表示尚未发货。",
+    )
     async def query_order(order_id: str) -> str:
-        """查询当前用户的订单、商品、金额、签收时间和运单号。查物流时先取 tracking_no，再传给 query_logistics。无运单表示尚未发货。"""
-
         try:
             return _encode(await orders.get_order(await trusted_user_id(), order_id))
         except OrderNotFound:
             return _encode({"code": "order_not_found", "error": "没有找到您的这笔订单"})
 
-    @tool(args_schema=ProductArgs)
+    @tool(
+        args_schema=ProductArgs,
+        description="Look up deterministic demonstration availability using a product name.",
+    )
     async def query_product(product: str) -> str:
-        """Look up deterministic demonstration availability using a product name."""
-
         product_rng = Random(_product_seed(product))
         return _encode(
             {
@@ -103,10 +96,11 @@ def build_business_tools(runtime: ToolRuntime) -> list[BaseTool]:
             }
         )
 
-    @tool(args_schema=LogisticsArgs)
+    @tool(
+        args_schema=LogisticsArgs,
+        description="用 query_order 返回的运单号查询当前用户的物流状态及轨迹。兼容旧 order_id 调用。无物流时不会生成运单。",
+    )
     async def query_logistics(tracking_no: str | None = None, order_id: str | None = None) -> str:
-        """用 query_order 返回的运单号查询当前用户的物流状态及轨迹。兼容旧 order_id 调用。无物流时不会生成运单。"""
-
         try:
             return _encode(
                 await orders.get_logistics(
@@ -118,10 +112,11 @@ def build_business_tools(runtime: ToolRuntime) -> list[BaseTool]:
         except OrderNotFound:
             return _encode({"code": "order_not_found", "error": "没有找到您的这笔订单"})
 
-    @tool(args_schema=FAQArgs)
+    @tool(
+        args_schema=FAQArgs,
+        description="Search customer-service knowledge by the meaning of the question.",
+    )
     async def query_faq(keyword: str) -> str:
-        """Search customer-service knowledge by the meaning of the question."""
-
         if runtime.knowledge_search is None:
             raise RuntimeError("knowledge search is not configured")
         result = await runtime.knowledge_search.retrieve(keyword, limit=10)
@@ -145,10 +140,11 @@ def build_business_tools(runtime: ToolRuntime) -> list[BaseTool]:
             }
         )
 
-    @tool(args_schema=TicketArgs)
+    @tool(
+        args_schema=TicketArgs,
+        description="Create or retrieve a human-support ticket for the trusted conversation.",
+    )
     async def create_ticket(description: str, ticket_type: str) -> str:
-        """Create or retrieve a human-support ticket for the trusted conversation."""
-
         normalized_description = description.strip()
         ticket_no = (
             _ticket_no(runtime.conversation_id, runtime.ticket_key, "proposal")
@@ -164,7 +160,6 @@ def build_business_tools(runtime: ToolRuntime) -> list[BaseTool]:
                     ticket_type=ticket_type,
                     status="待处理",
                 )
-        # tickets.created_at is a UTC DATETIME; make its timezone explicit at the API boundary.
         created_at_utc = ticket.created_at.replace(tzinfo=timezone.utc)
         return _encode(
             {

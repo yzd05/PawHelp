@@ -1,4 +1,3 @@
-"""Workflow behaviour with scripted decisions; no claim of real-model accuracy."""
 import json
 
 import pytest
@@ -58,7 +57,6 @@ async def test_missing_logistics_order_card_resumes_without_reclassification():
 
 
 class PromptFollowingLogisticsModel(ScriptedUnderstandingModel):
-    """Calls query_order first unless its result is already in context, as the system prompt instructs."""
 
     async def astream(self, messages):
         self.agent_calls += 1

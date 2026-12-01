@@ -1,4 +1,3 @@
-"""Print calibrated context budgets. No database or inference requests."""
 import asyncio
 from dataclasses import asdict
 import json

@@ -1,5 +1,3 @@
-"""Lazy local BGE-M3 dense embedding adapter."""
-
 from collections.abc import Sequence
 from threading import Lock
 from typing import Any
@@ -9,7 +7,6 @@ VECTOR_DIMENSION = 1024
 
 
 class BgeM3Embedder:
-    """Load BGE-M3 on first use and return only normalized dense vectors."""
 
     def __init__(
         self,
@@ -44,17 +41,13 @@ class BgeM3Embedder:
         return self._model
 
     def warm(self) -> None:
-        """Load weights and encode once so the first query skips CUDA start-up."""
 
         self.embed(["预热"])
 
     def embed(self, texts: Sequence[str]) -> list[list[float]]:
-        """Encode text into BGE-M3's 1024-dimensional dense representation."""
 
         if not texts:
             return []
-        # FlagEmbedding mutates the shared model during inference (half/to/eval).
-        # Parallel queries may use different worker threads, not different models.
         with self._inference_lock:
             output = self._load().encode(
                 list(texts),

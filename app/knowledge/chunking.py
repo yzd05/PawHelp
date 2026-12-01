@@ -1,5 +1,3 @@
-"""Structure-aware Markdown conversion into retrievable knowledge drafts."""
-
 from dataclasses import dataclass
 import re
 
@@ -11,7 +9,6 @@ _TABLE_DIVIDER = re.compile(r"^\s*\|?(?:\s*:?-{3,}:?\s*\|)+\s*$")
 
 @dataclass(frozen=True)
 class KnowledgeDraft:
-    """One not-yet-persisted knowledge chunk."""
 
     category: str
     questions: str
@@ -43,7 +40,6 @@ def _is_table_start(lines: list[str], index: int) -> bool:
 
 
 def _segments(text: str) -> list[tuple[str, str, bool]]:
-    """Separate prose, important callouts, and Markdown tables."""
 
     lines = text.splitlines()
     result: list[tuple[str, str, bool]] = []
@@ -142,11 +138,9 @@ def chunk_markdown(
     chunk_size: int = 800,
     chunk_overlap: int = 120,
 ) -> list[KnowledgeDraft]:
-    """Convert one Markdown document into self-contained knowledge chunks."""
 
     if chunk_size <= 0 or chunk_overlap < 0 or chunk_overlap >= chunk_size:
         raise ValueError("chunk_size must be positive and exceed chunk_overlap")
-    # The package __init__ imports sentence-transformers (~16s); keep it off app start-up.
     from langchain_text_splitters import MarkdownHeaderTextSplitter
 
     splitter = MarkdownHeaderTextSplitter(

@@ -1,4 +1,3 @@
-"""Bounded manual/opt-in evaluation runs and comparable history."""
 import hashlib
 import json
 import logging
@@ -44,7 +43,6 @@ def metrics_from_report(report):
     return {"recall_at_k": selected.get("recall_at_k"), "mrr": selected.get("mrr"),
             "faithfulness": sum(r["faithfulness"] for r in faith_rows) / len(faith_rows) if faith_rows else None,
             "faithfulness_sample_count": len(faith_rows), "error_cases": errors,
-            # Absent-knowledge cases only evaluate refusal, not answer coverage/faithfulness.
             "complete": errors == 0 and bool(rows) and all(r.get("generation_status") == "completed" for r in rows)
                         and all(r.get("coverage_status") == "completed" and r.get("faithfulness_status") == "completed" for r in answerable_rows),
             "comparison_key": comparison_key, "configuration": config, "strategies": strategies}
@@ -103,8 +101,6 @@ async def cost_by_intent(sessions, settings, days=7, *, now=None):
         has_message = select(Message.id).where(Message.id == RequestObservation.user_message_id,
             Message.conversation_id == RequestObservation.conversation_id).exists()
         json_length = func.json_array_length if session.get_bind().dialect.name == "sqlite" else func.json_length
-        # Quarantine only empty, unlinked records. Keep recorded historical costs
-        # even if their original conversation has since been removed.
         isolated = and_(func.lower(func.json_type(RequestObservation.model_usage)) == "array",
             func.coalesce(json_length(RequestObservation.model_usage), -1) == 0, ~has_conversation, ~has_message)
         excluded = await session.scalar(select(func.count()).select_from(RequestObservation).where(*window, isolated))

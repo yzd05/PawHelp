@@ -1,5 +1,3 @@
-"""The fixed, document-backed corpus for the retrieval benchmark."""
-
 from collections import Counter
 from collections.abc import Sequence
 import hashlib
@@ -50,11 +48,6 @@ def evaluation_corpus_sha256(knowledge_root: Path = KNOWLEDGE_ROOT) -> str:
 def validate_evaluation_corpus(
     rows: Sequence[KnowledgeChunk], *, knowledge_root: Path = KNOWLEDGE_ROOT
 ) -> list[int]:
-    """Fail before model calls when the indexed benchmark text differs from disk.
-
-    Manual and conversation knowledge remain in the product index, but are not
-    eligible to supply benchmark ground truth or retrieval results.
-    """
 
     expected = Counter()
     for relative_path, content_type in EVALUATION_SOURCES.items():
@@ -88,7 +81,6 @@ def validate_evaluation_corpus(
 def validate_evaluation_cases(
     cases: Sequence[EvalCase], *, knowledge_root: Path = KNOWLEDGE_ROOT
 ) -> None:
-    """Check every answer label against its own named source sections."""
 
     sourced_drafts = [
         (relative_path, draft)

@@ -1,5 +1,3 @@
-"""Multi-turn order binding, query fan-out and order-card resume."""
-
 from langchain_core.messages import HumanMessage
 
 from tests.workflow_fakes import InMemoryWorkflow, KeywordModel, LabelledSearch, turn
@@ -14,9 +12,9 @@ async def test_multiturn_logistics_refund_logistics_and_query_fanout_dedup():
     second = [event async for event in service.stream_turn(turn("它能退吗", history))]
     assert second[-1].name == "done"
     assert any(kind == "IntentDecision" and q == "订单1001的猫爬架能退吗" for kind, q in model.structured)
-    assert len(search.queries) == 3  # original + two unique expansions
+    assert len(search.queries) == 3
     assert all("content_types" not in kwargs for _, kwargs in search.queries)
-    assert len(second[-1].data["sources"]) == 1  # same chunk across queries
+    assert len(second[-1].data["sources"]) == 1
     assert [item["name"] for item in second[-1].data["tool_trace"]] == ["query_order"]
     third = [event async for event in service.stream_turn(turn("再看订单1001的物流"))]
     assert third[-1].name == "done"

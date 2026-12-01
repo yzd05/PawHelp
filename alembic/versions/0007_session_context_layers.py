@@ -1,5 +1,3 @@
-"""Append-only session summaries and safe final-answer tool badges."""
-
 from alembic import context, op
 import sqlalchemy as sa
 from sqlalchemy.dialects import mysql
@@ -41,7 +39,6 @@ def upgrade() -> None:
         op.add_column("messages", sa.Column("tool_trace", mysql.JSON(), nullable=True))
         return
 
-    # Accept existing instances that applied the documented DDL; never erase data.
     inspector = sa.inspect(op.get_bind())
     columns = {item["name"] for item in inspector.get_columns("conversations")}
     for name, kind in conversation_columns:
@@ -54,7 +51,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # Explicit downgrade is destructive; normal upgrade only adds nullable data.
     op.drop_column("messages", "tool_trace")
     op.drop_table("conversation_summaries")
     for name in ("layer1_from_msg_id", "summary_upto_msg_id", "summary"):

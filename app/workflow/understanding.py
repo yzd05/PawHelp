@@ -1,5 +1,3 @@
-"""Structured, bounded interpretation of one customer turn."""
-
 from __future__ import annotations
 
 import json
@@ -23,7 +21,6 @@ Intent = Literal["物流", "订单", "商品咨询", "退款退货", "售后", "
 Route = Literal["knowledge", "order_knowledge", "business", "complaint", "smalltalk", "other"]
 LookupTool = Literal["query_order", "query_logistics"]
 logger = logging.getLogger(__name__)
-# Operational fallback threshold, NOT a calibrated probability of correctness.
 INTENT_REVIEW_THRESHOLD = 0.55
 _FAST_FAIL_TRANSPORT_ERRORS = (
     TimeoutError,
@@ -36,7 +33,6 @@ _FAST_FAIL_TRANSPORT_ERRORS = (
 
 
 def explicit_history_recall(question: str) -> bool:
-    """Protect unambiguous recall requests, not fresh or mixed business queries."""
     compact = re.sub(r"\s+", "", question).strip("？?。！!")
     return bool(re.fullmatch(
         r"(?:(?:请|帮我)?(?:回顾|总结)(?:一下)?(?:我们|我)?(?:刚才|之前|前面|最开始)(?:的)?(?:对话|会话|聊天|问题)"
@@ -155,10 +151,8 @@ EXPAND_PROMPT = """仅为检索店铺退款退货/订单取消/售后政策条�
 
 
 def _history_messages(messages: list[BaseMessage]) -> list[BaseMessage]:
-    """Use visible conversation turns only; tool payloads are not dialogue."""
 
     visible = [message for message in messages if isinstance(message, (HumanMessage, AIMessage)) and message.content]
-    # Understanding uses text-only dialogue, not an incomplete tool protocol.
     visible = [m.model_copy(update={"tool_calls": [], "invalid_tool_calls": []}) if isinstance(m, AIMessage) else m
                for m in visible]
     return visible
@@ -167,12 +161,6 @@ def _history_messages(messages: list[BaseMessage]) -> list[BaseMessage]:
 def understanding_history(
     messages: list[BaseMessage], current_question: str, *, summary: str = "", collecting_ticket: bool = False,
 ) -> list[BaseMessage]:
-    """Explicit current-turn input, not a second copy hidden inside the history.
-
-    Only server-created ToolMessages contribute queried-order facts. User text
-    and assistant narration remain dialogue, never promoted to tool observations.
-    The caller supplies this conversation's already budgeted history view.
-    """
     visible = _history_messages(messages)
     if visible and isinstance(visible[-1], HumanMessage) and visible[-1].content == current_question:
         visible = visible[:-1]
@@ -203,13 +191,12 @@ async def resolve_question(model: object, method: str, question: str, messages: 
     if explicit_history_recall(question):
         return ResolvedQuestion(question=question)
     history = _history_messages(messages)
-    # No prior visible turn can resolve a pronoun; the model still normalizes colloquial forms.
     payload = [SystemMessage(content=RESOLVE_PROMPT), *history]
     if not any(m.additional_kwargs.get("current_question") for m in history) and (
         not history or not isinstance(history[-1], HumanMessage) or history[-1].content != question
     ):
         payload.append(HumanMessage(content=question))
-    raw = await model.with_structured_output(  # type: ignore[attr-defined]
+    raw = await model.with_structured_output(
         ResolvedQuestion, method=method).ainvoke(payload)
     return ResolvedQuestion.model_validate(raw)
 
@@ -218,7 +205,6 @@ async def classify_intent(
     model: object, method: str, question: str, history: list[BaseMessage] | None = None,
 ) -> IntentDecision:
     if explicit_history_recall(question):
-        # This is a deterministic rule verdict, not a calibrated model probability.
         return IntentDecision(intent="会话回顾", confidence=1.0)
     background = [m for m in _history_messages(history or []) if not m.additional_kwargs.get("current_question")]
     previous = None
@@ -227,7 +213,7 @@ async def classify_intent(
         if attempt:
             prompt += "\n这是唯一一次复核。重新核对当前问题和上下文：不能把未知答案或缺订单号判为其他。真实业务无关仍保留其他。\n上次结果（仅供复核，不是事实）：" + str(previous)
         try:
-            raw = await model.with_structured_output(  # type: ignore[attr-defined]
+            raw = await model.with_structured_output(
                 IntentDecision, method=method,
             ).ainvoke([SystemMessage(content=prompt), *background,
                        HumanMessage(content=question, additional_kwargs={"current_question": True})])
@@ -254,9 +240,6 @@ async def classify_intent(
 _ORDER_NUMBER = r"(?<!\d)\d{4,20}(?!\d)(?!\s*(?:元|块钱|(?:是)?(?:手机号|电话|型号)))"
 _ORDER_LABEL = r"(?:订单(?:号)?|单号)"
 _ORDER_SEPARATOR = r"\s*(?:和|与|及|、|,|，|或者|或)\s*"
-# A comma often starts a phone/date/price slot, not another order. Bare
-# continuations need a list conjunction and an order/list boundary; explicitly
-# labelled later orders are discovered independently by finditer.
 _ORDER_LIST_SEPARATOR = r"\s*(?:和|与|及|、|或者|或)\s*"
 _ORDER_LIST_END = (rf"(?=\s*(?:$|[，,。？！?!；;：:]|{_ORDER_LIST_SEPARATOR}{_ORDER_NUMBER}"
                    r"|订单|的|物流|状态|进度|分别|都|一起|全部|同时|那个|这个|那笔|这笔))")
@@ -268,30 +251,20 @@ _ORDER_REFERENCE = re.compile(
 
 
 def order_like_numbers(text: str) -> set[str]:
-    """Every 4–20 digit run, labelled or not; used to audit model rewrites."""
     return set(re.findall(r"(?<!\d)\d{4,20}(?!\d)", text))
 
 
 def explicit_order_ids(question: str) -> list[str]:
-    """Only labelled order references, including ordinary order-number lists."""
     return list(dict.fromkeys(number for match in _ORDER_REFERENCE.finditer(question)
         for number in re.findall(_ORDER_NUMBER, match.group("forward") or match.group("reverse"))))
 
 
 def explicit_order_id(question: str) -> str | None:
-    # Preserve the existing first-id interface for explicit batch handling.
-    # Callers requiring a unique binding must check explicit_order_ids instead.
     ids = explicit_order_ids(question)
     return ids[0] if ids else None
 
 
 def explicit_order_ambiguity(question: str) -> str:
-    """Guard a narrow, observable ambiguity even if the LLM misses it.
-
-    Multiple named orders followed by a singular deictic reference need a
-    choice. Explicit batch requests and a subsequently named target do not.
-    This does not guess entities from history or override clear plural queries.
-    """
     reference = re.search(r"(?:那个|这个|那笔|这笔|那一|这一)(?:订单|单)", question)
     if not reference or re.search(r"分别|各自|两个|两笔|两单|都|一起|全部|同时", question):
         return ""
@@ -311,14 +284,11 @@ class RoutePlan:
 
 
 def plan_route(decision: IntentDecision, resolution: ResolvedQuestion, *, collecting_ticket: bool = False) -> RoutePlan:
-    """No knowledge-availability judgment and no write authorization here."""
     intent, question = decision.intent, resolution.question
     if decision.confidence < INTENT_REVIEW_THRESHOLD or intent == "其他":
         return RoutePlan("other", "clarify", reason="uncertain_intent",
                          clarification=decision.clarification_question or "请补充您要查询的订单、商品或具体问题，我再帮您处理。")
     policy_intent = intent in {"退款退货", "售后"}
-    # task_kind comes from the classifier; an unspecified policy request takes
-    # the conservative order-specific path. An explicit order always wins.
     progress = policy_intent and decision.task_kind == "progress_query"
     general = policy_intent and decision.task_kind == "general_information" and not explicit_order_id(question)
     if resolution.reference_status == "ambiguous":
@@ -326,17 +296,12 @@ def plan_route(decision: IntentDecision, resolution: ResolvedQuestion, *, collec
             if len(explicit_order_ids(question)) != 1:
                 route: Route = "order_knowledge" if policy_intent and not progress else "business"
                 return RoutePlan(route, "select_order", True, "ambiguous_order")
-            # The order is explicit even if the requested operation is unclear.
-            # This internal node checks ownership; a valid explicit ID skips its
-            # interrupt, so the customer never sees another picker.
             route = "order_knowledge" if policy_intent and not progress else "business"
             return RoutePlan(route, "select_order", True, "explicit_order_binding")
         else:
             return RoutePlan("other", "clarify", reason="ambiguous_reference",
                              clarification=resolution.clarification_question
                              or "您指的是哪个商品或哪笔订单？请明确一下，我再继续处理。")
-    # A new policy/status question is not an answer to an old ticket-description
-    # prompt; only an unspecified task continues a bare description.
     if (collecting_ticket and intent in {"人工", "售后", "投诉"} and decision.task_kind == "unspecified"
             and not general and not progress):
         return RoutePlan("business", reason="ticket_description_continuation")
@@ -359,7 +324,7 @@ async def expand_queries(
     model: object, method: str, question: str, *, order_hint: str = ""
 ) -> list[str]:
     system = f"{EXPAND_PROMPT}\n当前订单核实信息：{order_hint}" if order_hint else EXPAND_PROMPT
-    raw = await model.with_structured_output(ExpandedQueries, method=method).ainvoke(  # type: ignore[attr-defined]
+    raw = await model.with_structured_output(ExpandedQueries, method=method).ainvoke(
         [SystemMessage(content=system), HumanMessage(content=question)]
     )
     expanded = ExpandedQueries.model_validate(raw).queries

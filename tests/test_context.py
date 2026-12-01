@@ -62,7 +62,6 @@ def test_prepare_context_rejects_oversized_current_turn() -> None:
 
 
 def test_prepare_context_never_orphans_a_tool_result_when_trimming() -> None:
-    """The atomic tool pair is dropped together when only the current turn fits."""
 
     history = [
         HumanMessage(content="查订单"),

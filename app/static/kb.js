@@ -130,7 +130,6 @@
     try {
       payload = await response.json();
     } catch (_) {
-      /* keep null */
     }
     if (!response.ok) {
       const detail = payload?.detail;

@@ -1,5 +1,3 @@
-"""Browser chat page and modular static asset delivery tests."""
-
 from pathlib import Path
 import re
 

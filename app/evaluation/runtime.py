@@ -1,5 +1,3 @@
-"""Runtime composition shared by the evaluation CLI and local web console."""
-
 from collections.abc import Sequence
 from datetime import datetime, timezone
 import hashlib
@@ -48,7 +46,6 @@ DEFAULT_GENERATION_STRATEGIES = (RetrievalStrategy.HYBRID_RERANK,)
 def report_dataset_mismatch_count(
     report: dict[str, object], cases: Sequence[EvalCase]
 ) -> int:
-    """Count saved case labels changed since a report was generated."""
 
     current = {case.case_id: case for case in cases}
     saved = {
@@ -68,7 +65,6 @@ def report_dataset_mismatch_count(
 def report_dataset_alignment(
     report: dict[str, object], cases_path: Path
 ) -> dict[str, object]:
-    """Annotate an in-memory report without changing the saved historical file."""
 
     current_hash = hashlib.sha256(cases_path.read_bytes()).hexdigest()
     run = report.get("run")
@@ -92,7 +88,6 @@ def generation_strategy_names(
     generation_strategies: Sequence[RetrievalStrategy] | None,
     strategies: Sequence[RetrievalStrategy],
 ) -> list[str]:
-    """Record concrete generated routes so report consumers can compare them."""
 
     if not generate_answers:
         return []
@@ -117,7 +112,6 @@ async def run_retrieval_evaluation(
     vector_store: MilvusKnowledgeStore | None = None,
     session_factory: async_sessionmaker[AsyncSession] | None = None,
 ) -> tuple[dict[str, object], tuple[Path, Path]]:
-    """Run the complete four-strategy evaluation and persist both reports."""
 
     cases = load_cases(cases_path)
     owned_engine = None

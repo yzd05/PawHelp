@@ -47,8 +47,6 @@ jobs:
           MYSQL_PASSWORD: pawhelp_test_password
         ports:
           - 3306:3306
-        # GitHub Actions passes `options` to `docker create` before the image name;
-        # TZ=UTC plus the explicit SET GLOBAL step below enforces --default-time-zone=+00:00.
         options: >-
           --health-cmd="mysqladmin ping -h 127.0.0.1 -proot_ci_password"
           --health-interval=5s

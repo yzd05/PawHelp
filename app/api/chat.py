@@ -1,5 +1,3 @@
-"""HTTP routes for the conversational service."""
-
 from collections.abc import AsyncGenerator
 from datetime import timezone
 import json
@@ -62,7 +60,6 @@ def chat_router(
     tool_chat_service: ToolAwareChatService,
     knowledge_admin_service: KnowledgeAdminService,
 ) -> APIRouter:
-    """Create routes bound to explicit application-owned dependencies."""
 
     router = APIRouter(tags=["conversations"])
     rate_limiter = ChatRateLimiter(
@@ -72,7 +69,7 @@ def chat_router(
         trust_proxy_headers=getattr(settings, "chat_trust_proxy_headers", False),
     )
     extractor = AfterSalesExtractor(
-        model,  # type: ignore[arg-type]
+        model,
         method=settings.structured_output_method,
     )
 
@@ -282,7 +279,6 @@ def chat_router(
     async def create_explicit_ticket(
         conversation_id: PositiveInt, request: TicketActionRequest
     ) -> dict[str, str]:
-        """Execute the existing ticket tool only after an owned assistant suggestion is clicked."""
 
         try:
             async with session_factory() as session:
@@ -457,7 +453,6 @@ def chat_router(
         conversation_id: PositiveInt,
         request: RefundRequestAction,
     ) -> dict[str, str]:
-        """Store an explicit application; no payment refund is executed."""
 
         try:
             async with session_factory() as session, session.begin():

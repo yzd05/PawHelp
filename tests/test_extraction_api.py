@@ -1,5 +1,3 @@
-"""HTTP behavior for structured after-sales extraction."""
-
 from fastapi.testclient import TestClient
 
 from app.config import Settings

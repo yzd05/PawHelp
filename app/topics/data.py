@@ -1,4 +1,3 @@
-"""Offline corpus contracts, local redaction and a persistent paid-call budget."""
 from contextlib import contextmanager
 import ctypes
 from datetime import datetime, timezone
@@ -38,7 +37,6 @@ def write_jsonl(path: Path, rows: list[dict]) -> None:
 
 
 def pid_is_alive(pid: int) -> bool:
-    """Check whether ``pid`` refers to a live OS process without sending signals on Windows."""
     if pid <= 0:
         return False
     if os.name == "nt":
@@ -98,7 +96,6 @@ def exclusive_run(path: Path):
 
 
 def redact(text: str) -> str:
-    """Run BEFORE any external model request; do not repair language/negations."""
     text = unicodedata.normalize("NFKC", text).strip()
     text = re.sub(r"[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}", "<邮箱>", text)
     text = re.sub(r"(?<!\d)\d{17}[\dXx](?!\d)", "<证件>", text)
@@ -118,7 +115,6 @@ def text_key(text: str) -> str:
 
 
 class PaidBudget:
-    """No automatic retries; failed/uncertain requests also consume the budget."""
     def __init__(self, path: Path, limit: int = 100):
         if not 1 <= limit <= 100:
             raise ValueError("first-round authorized budget is at most 100 requests")

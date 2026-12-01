@@ -1,5 +1,3 @@
-"""Behavior contracts for the five model-visible customer-service tools."""
-
 import json
 from random import Random
 from uuid import uuid4
@@ -40,7 +38,6 @@ class SemanticPostageSearch:
 
 @pytest.fixture
 async def tool_runtime(mysql_session) -> ToolRuntime:
-    """Supply one trusted, persisted conversation to database-backed tools."""
 
     session_factory = async_sessionmaker(mysql_session.bind, expire_on_commit=False)
     async with session_factory() as session:
@@ -66,7 +63,6 @@ def tool_by_name(tools: list[BaseTool], name: str) -> BaseTool:
 async def test_business_tools_expose_only_customer_model_arguments(
     tool_runtime: ToolRuntime,
 ) -> None:
-    """A runtime identity field accidentally exposed to the model must fail this test."""
 
     tools = build_business_tools(tool_runtime)
 
@@ -83,7 +79,6 @@ async def test_business_tools_expose_only_customer_model_arguments(
 async def test_query_faq_keeps_contract_while_postage_paraphrase_is_recalled(
     tool_runtime: ToolRuntime,
 ) -> None:
-    """Changing lexical FAQ lookup or seed wording must change these observable results."""
 
     faq_tool = tool_by_name(build_business_tools(tool_runtime), "query_faq")
 
@@ -107,7 +102,6 @@ async def test_query_faq_keeps_contract_while_postage_paraphrase_is_recalled(
 
 
 async def test_demo_product_is_deterministic_when_its_rng_is_injected(mysql_session) -> None:
-    """Product demo lookup derives a stable result per normalized product name and marks is_demo."""
 
     session_factory = async_sessionmaker(mysql_session.bind, expire_on_commit=False)
     first = ToolRuntime(1, session_factory, Random(11))
@@ -129,7 +123,6 @@ async def test_demo_product_is_deterministic_when_its_rng_is_injected(mysql_sess
 async def test_ticket_uses_trusted_conversation_and_stable_retry_identity(
     tool_runtime: ToolRuntime,
 ) -> None:
-    """Using a model argument or unstable ticket key must fail this trusted-context contract."""
 
     ticket_tool = tool_by_name(build_business_tools(tool_runtime), "create_ticket")
 
@@ -151,7 +144,6 @@ async def test_ticket_uses_trusted_conversation_and_stable_retry_identity(
 
 
 def test_registry_contains_exact_business_tools(registry: ToolRegistry) -> None:
-    """Registering an unreviewed tool or omitting a required one must fail the allowlist."""
 
     assert registry.names == {
         "query_order",

@@ -1,5 +1,3 @@
-"""Exercise real adapters at the shared-model seam without crashing the test process."""
-
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier, Lock
 import time
@@ -12,7 +10,6 @@ from app.knowledge.reranking import BgeReranker
 
 
 class SharedModelProbe:
-    """Like FlagEmbedding, an inference call mutates shared model state."""
 
     def __init__(self):
         self.lock = Lock()
@@ -26,7 +23,7 @@ class SharedModelProbe:
             self.calls += 1
             self.peak = max(self.peak, self.active)
         try:
-            time.sleep(0.04)  # release GIL; overlapping calls exercise the actual race
+            time.sleep(0.04)
         finally:
             with self.lock:
                 self.active -= 1

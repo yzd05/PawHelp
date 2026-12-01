@@ -1,5 +1,3 @@
-"""Regression tests for workflow, memory, prompt, MCP catalog, and observability hardening."""
-
 from __future__ import annotations
 
 import asyncio
@@ -92,10 +90,6 @@ from tests.workflow_fakes import (
     turn,
 )
 
-# ---------------------------------------------------------------------------
-# 1. [P0] Default mainstream model context windows & validate_budget()
-# ---------------------------------------------------------------------------
-
 
 @pytest.mark.parametrize(
     "model_name",
@@ -170,11 +164,6 @@ async def test_default_deepseek_chat_turn_succeeds_without_explicit_window(conte
         await service.close()
 
 
-# ---------------------------------------------------------------------------
-# 2. [P1] Standalone WorkflowChatService, done telemetry & checkpoint rebuild
-# ---------------------------------------------------------------------------
-
-
 def test_workflow_service_has_no_dead_single_step_inheritance() -> None:
     assert WorkflowChatService.__bases__ == (object,)
     assert not hasattr(WorkflowChatService, "_stream_started_turn")
@@ -233,7 +222,6 @@ async def test_checkpoint_rebuild_from_db_restores_queried_orders_and_telemetry(
         assert e1[-1].name == "done"
         assert e1[-1].data["input_tokens_estimate"] > 100
 
-        # Wipe in-memory checkpoints to simulate deleting conversation-checkpoints.sqlite3.
         service.set_checkpointer(InMemorySaver())
 
         t2 = await service.prepare_turn(
@@ -246,7 +234,6 @@ async def test_checkpoint_rebuild_from_db_restores_queried_orders_and_telemetry(
         assert '"order_id": "1001"' in material_msg
         assert '"product": "猫爬架"' in material_msg
 
-        # Verify checkpoint state does NOT store duplicate transient message copies.
         snap = await service._checkpointer.aget_tuple({"configurable": {"thread_id": f"{user}:{t1.conversation_id}"}})
         channel_values = snap.checkpoint["channel_values"]
         assert "messages" in channel_values
@@ -292,11 +279,6 @@ async def test_done_event_reports_trimmed_messages_when_history_exceeds_budget(c
         assert done.data["trimmed_messages"] > 0
     finally:
         await service.close()
-
-
-# ---------------------------------------------------------------------------
-# 3. [P1] Fast model client, first-turn skip, live token streaming & MCP cache
-# ---------------------------------------------------------------------------
 
 
 def test_create_fast_chat_model_disables_streaming_and_uses_fast_model_override() -> None:
@@ -345,7 +327,6 @@ async def test_first_turn_clear_question_skips_resolve_question_llm_call(context
         assert events[-1].name == "done"
         assert model.resolution_calls == 0
 
-        # Turn 2 has conversation history, so resolver runs.
         model.outputs.append("订单1001已签收。")
         second = await service.prepare_turn(
             ChatRequest(user_id=user, conversation_id=first.conversation_id, message="它发货了吗")
@@ -385,7 +366,6 @@ async def test_business_route_streams_tokens_incrementally_and_strips_action_tag
         stream = service.stream_turn(turn)
         ev_conv = await anext(stream)
         assert ev_conv.name == "conversation"
-        # First token arrives BEFORE gate is set — proving true incremental TTFT!
         first_token = await asyncio.wait_for(anext(stream), timeout=2)
         assert first_token.name == "token"
         assert first_token.data["content"] == "订单1001"
@@ -407,7 +387,6 @@ async def test_business_route_streams_tokens_incrementally_and_strips_action_tag
 
 @pytest.mark.asyncio
 async def test_business_route_char_by_char_streaming_strips_two_option_action_tag(context_sessions) -> None:
-    """Character-by-character streaming must never leak partial two-option tags (e.g. '[建议选项:转人工,建')."""
 
     class CharByCharModel(LabelledModel):
         async def astream(self, messages):
@@ -481,7 +460,6 @@ async def test_lazy_tool_snapshot_and_mcp_ttl_backoff_and_policy_cache(tmp_path,
     )
     user = str(uuid4())
     try:
-        # Smalltalk and recall never invoke catalog.snapshot().
         for msg in ("你好", "我之前查询的是哪个订单"):
             t = await service.prepare_turn(ChatRequest(user_id=user, message=msg))
             _ = [e async for e in service.stream_turn(t)]
@@ -489,7 +467,6 @@ async def test_lazy_tool_snapshot_and_mcp_ttl_backoff_and_policy_cache(tmp_path,
     finally:
         await service.close()
 
-    # Verify ToolCatalog TTL cache, runtime user isolation, policy mtime hot reload, and failure backoff.
     seen_users: list[str] = []
     discover_calls = {"logistics": 0, "aftersales": 0}
     fail_aftersales = True
@@ -527,8 +504,6 @@ async def test_lazy_tool_snapshot_and_mcp_ttl_backoff_and_policy_cache(tmp_path,
     assert reg1.spec("mcp_probe").permission == "deny"
     assert discover_calls == {"logistics": 1, "aftersales": 1}
 
-    # Update policy file: even while MCP discovery is TTL-cached and aftersales is in backoff,
-    # policy permission updates immediately AND no second network discovery occurs!
     policy_path.write_text(
         json.dumps({"mcp:logistics:mcp_probe": "read", "unused_padding": True}),
         encoding="utf-8",
@@ -551,11 +526,6 @@ def test_demo_settings_is_lru_cached() -> None:
     assert first is second
 
 
-# ---------------------------------------------------------------------------
-# 4. [P1] Summary guards, safe prompts, non-leaking locks & async observability
-# ---------------------------------------------------------------------------
-
-
 def test_summary_prompt_limit_and_chinese_numeral_allowance() -> None:
     assert "不超过120个字" in SUMMARY_PROMPT
     allowed = _allowed_summary_numbers("顾客买了两千块的猫爬架，另一单是一万二，口述订单一零零一，还有订单1002。")
@@ -573,7 +543,6 @@ async def test_summary_failure_cap_stops_repeated_paid_retries_and_preserves_anc
                 async def ainvoke(self, messages):
                     nonlocal summary_invocations
                     summary_invocations += 1
-                    # Invent an identifier 999999 not in source to trigger validation failure.
                     return {"content": "用户询问订单999999。"}
 
             return Runnable()
@@ -665,11 +634,9 @@ async def test_prepare_turn_without_stream_does_not_deadlock_or_share_new_lock(c
     )
     user = str(uuid4())
     try:
-        # Call prepare_turn and abandon it without ever calling stream_turn!
         abandoned = await service.prepare_turn(ChatRequest(user_id=user, message="未消费的请求"))
         assert not service._lock_for(user, abandoned.conversation_id).locked()
 
-        # Subsequent turn on the same conversation and concurrent new conversations succeed immediately.
         follow_up = await asyncio.wait_for(
             service.prepare_turn(ChatRequest(user_id=user, conversation_id=abandoned.conversation_id, message="你好")),
             timeout=1.0,
@@ -710,7 +677,6 @@ def test_langfuse_url_validation_allows_container_hosts_and_blocks_cloud(url: st
 
 @pytest.mark.asyncio
 async def test_observability_async_request_handles_cross_context_and_tracks_background_tokens(context_sessions) -> None:
-    # Attach request_observations table to the in-memory SQLite AsyncEngine for ledger verification.
     engine = context_sessions.kw["bind"]
     meta = MetaData()
     Table(
@@ -732,16 +698,13 @@ async def test_observability_async_request_handles_cross_context_and_tracks_back
     cfg = fake_settings(openai_model="deepseek-chat", observability_enabled=True, langfuse_enabled=False)
     obs = Observability(cfg, context_sessions)
 
-    # 1. Cross-context generator exit does not raise ValueError on ContextVar.reset.
     scope = obs.request(SimpleNamespace(raw_question="你好", conversation_id=999, user_id="u1"))
     record = await scope.__aenter__()
     other_ctx = contextvars.copy_context()
-    # Exiting in a separate context copy triggers ValueError if ContextVar.reset is unguarded.
     fut = other_ctx.run(asyncio.ensure_future, scope.__aexit__(None, None, None))
     await fut
     await obs.save(record, SimpleNamespace(conversation_id=999, user_message_id=999))
 
-    # 2. Background title generation reports token usage tagged with source="title".
     class CallbackReportingModel:
         model_name = "deepseek-chat"
 
@@ -792,11 +755,6 @@ async def test_observability_async_request_handles_cross_context_and_tracks_back
     assert saved_obs[0].model_usage[0]["output_tokens"] == 6
 
 
-# ---------------------------------------------------------------------------
-# 5. [P2] Deterministic query_product with is_demo=True (offline check)
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_query_product_is_deterministic_offline_and_marks_is_demo() -> None:
     rt1 = ToolRuntime(1, lambda: None, Random(1))
@@ -814,12 +772,6 @@ async def test_query_product_is_deterministic_offline_and_marks_is_demo() -> Non
     assert res_a1["stock"] == res_a2["stock"] == res_b["stock"]
     assert res_other["is_demo"] is True
     assert isinstance(ChatService, type)
-
-
-# ---------------------------------------------------------------------------
-# 6. [A1 / A3 / A4] Policy hard-filter removal, section neighbors, timeouts,
-#    DB pool sizing, mining JSON keys & orphan task cleanup
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -1119,4 +1071,3 @@ async def test_prepared_turn_has_no_dead_turn_lock_and_jev_shadow_reaps_cancelle
     assert decision.useful is True
     assert decision.jev == {"error": "SlowerThanLlm"}
     assert jev_cancelled.is_set()
-

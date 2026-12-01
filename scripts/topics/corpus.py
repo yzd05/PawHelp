@@ -1,4 +1,3 @@
-"""Read-only pool export, legacy audit, and budgeted structured prelabelling."""
 import argparse
 import asyncio
 from pathlib import Path

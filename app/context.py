@@ -1,5 +1,3 @@
-"""Conversation conversion and bounded prompt-context preparation."""
-
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
@@ -12,7 +10,6 @@ TokenCounter = Callable[[list[BaseMessage]], int]
 
 
 def bound_text(value: str, tokens: int, token_counter: TokenCounter) -> str:
-    """Bound evidence using the same message counter as the conversation budget."""
     low, high = 0, len(value)
     while low < high:
         mid = (low + high + 1) // 2
@@ -24,12 +21,11 @@ def bound_text(value: str, tokens: int, token_counter: TokenCounter) -> str:
 
 
 class ContextBudgetExceeded(ValueError):
-    """Raised when the server prompt and current user message do not fit."""
+    pass
 
 
 @dataclass(frozen=True)
 class PreparedContext:
-    """The immutable, budgeted messages supplied to the chat model."""
 
     messages: tuple[BaseMessage, ...]
     input_tokens_estimate: int
@@ -42,7 +38,6 @@ def prepare_context(
     token_budget: int,
     token_counter: TokenCounter = count_tokens_approximately,
 ) -> PreparedContext:
-    """Render the newest valid server-owned history that fits the budget."""
 
     api_messages = list(history)
     if not api_messages or not isinstance(api_messages[-1], HumanMessage):
@@ -72,7 +67,6 @@ def prepare_context(
 
 
 def _has_complete_tool_pairs(messages: Sequence[BaseMessage]) -> bool:
-    """Reject a candidate containing one side of a model/tool correlation pair."""
 
     requested_ids = {
         call.get("id")

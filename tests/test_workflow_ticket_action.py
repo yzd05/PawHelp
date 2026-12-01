@@ -1,5 +1,3 @@
-"""Explicit ticket-click boundary: ownership, offered action, and idempotency."""
-
 from datetime import datetime, timezone
 from uuid import uuid4
 
@@ -36,7 +34,7 @@ async def test_ticket_is_written_only_by_owned_explicit_click(mysql_session):
     )
     app = create_app(
         settings=settings, model=FakeCombinedModel(), session_factory=factory,
-        tool_chat_service=object(),  # No chat endpoint is called in this test.
+        tool_chat_service=object(),
     )
     try:
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:

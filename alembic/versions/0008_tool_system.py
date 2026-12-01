@@ -1,5 +1,3 @@
-"""Unified tool audit, no foreign keys and no destructive upgrade."""
-
 from alembic import context, op
 import sqlalchemy as sa
 from sqlalchemy.dialects import mysql

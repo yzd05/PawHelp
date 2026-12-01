@@ -1,5 +1,3 @@
-"""Schema contracts for messages, knowledge and observability persistence."""
-
 from sqlalchemy.dialects.mysql import JSON
 
 from app.database.base import Base

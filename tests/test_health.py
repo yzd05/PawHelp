@@ -122,7 +122,6 @@ def test_supplied_session_factory_does_not_create_or_dispose_an_engine(
 
 
 def test_uvicorn_start_up_does_not_import_sentence_transformers_or_instantiate_app(tmp_path) -> None:
-    # Importing app.main mustneither pull in sentence-transformers nor require .env / DB credentials.
     code = (
         "import sys, app.main; "
         "assert app.main.app.is_initialized is False; "

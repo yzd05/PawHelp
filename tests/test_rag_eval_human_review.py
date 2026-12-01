@@ -1,5 +1,3 @@
-"""Human review changes the ledger, never the model's evaluation report."""
-
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
 

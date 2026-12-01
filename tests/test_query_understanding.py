@@ -1,5 +1,3 @@
-"""Query normalization must be structured, bounded, and safely degradable."""
-
 from app.knowledge.query_understanding import QueryUnderstandingService
 from app.prompts import (
     render_evidence_sufficiency_messages,

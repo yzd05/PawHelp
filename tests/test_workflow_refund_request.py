@@ -1,5 +1,3 @@
-"""Refund form submission is explicit, owned, bound and idempotent."""
-
 from datetime import datetime, timezone
 from uuid import uuid4
 

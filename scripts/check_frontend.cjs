@@ -1,4 +1,3 @@
-// Syntax checks only. Browser behavior and visual checks remain separate.
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");

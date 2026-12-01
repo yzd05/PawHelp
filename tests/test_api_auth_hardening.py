@@ -1,5 +1,3 @@
-"""Comprehensive regression suite for API authorization, citation sanitization, UTF-8 bounds, and web hardening."""
-
 from contextlib import asynccontextmanager
 from datetime import datetime
 import json
@@ -214,7 +212,6 @@ async def test_all_admin_and_paid_endpoints_enforce_unified_authorization(monkey
         lambda payload, path: {"status": "current", "changed_cases": 0},
     )
 
-    # Ensure raw environment variable ADMIN_TOKEN cannot bypass explicit Settings(admin_token="").
     monkeypatch.setenv("ADMIN_TOKEN", "env-bypass-secret")
     settings = _make_settings(admin_token="")
     model = FakeCombinedModel(
@@ -227,11 +224,10 @@ async def test_all_admin_and_paid_endpoints_enforce_unified_authorization(monkey
     app = create_app(
         settings=settings,
         model=model,
-        knowledge_admin_service=knowledge,  # type: ignore[arg-type]
+        knowledge_admin_service=knowledge,
         rag_eval_runner=fake_eval_runner,
     )
 
-    # 1. Without ADMIN_TOKEN configured, non-local or headerless requests return 503 / 403.
     async with AsyncClient(
         transport=ASGITransport(app=app, client=("192.168.1.20", 4321)),
         base_url="http://localhost:8000",
@@ -249,8 +245,6 @@ async def test_all_admin_and_paid_endpoints_enforce_unified_authorization(monkey
     assert model.structured_runnable is not None
     assert model.structured_runnable.seen_messages == ()
 
-    # 2. With ADMIN_TOKEN configured, wrong token -> 401; valid token -> allowed even when
-    # the console UI simultaneously sends X-PawHelp-Local-Admin: 1 from a LAN browser.
     settings.admin_token = SecretStr("lan-operator-secret")
     async with AsyncClient(
         transport=ASGITransport(app=app, client=("192.168.1.20", 4321)),
@@ -277,7 +271,7 @@ async def test_citation_chunk_endpoint_sanitizes_public_view_and_preserves_admin
     app = create_app(
         settings=settings,
         model=FakeCombinedModel(),
-        knowledge_admin_service=knowledge,  # type: ignore[arg-type]
+        knowledge_admin_service=knowledge,
     )
 
     async with AsyncClient(
@@ -329,7 +323,6 @@ async def test_citation_chunk_endpoint_sanitizes_public_view_and_preserves_admin
 
 
 def test_schema_utf8_byte_validators_reject_poison_pill_payloads() -> None:
-    # 251 4-byte emojis = 251 chars (<= 255 char limit) but 1004 UTF-8 bytes (> 1000B limit).
     with pytest.raises(ValidationError, match="1000 UTF-8 bytes"):
         ManualKnowledgeRequest(
             category="🐾" * 251,
@@ -337,7 +330,6 @@ def test_schema_utf8_byte_validators_reject_poison_pill_payloads() -> None:
             answer="正常回答",
         )
 
-    # 501 4-byte emojis = 501 chars (<= 512 char limit) but 2004 UTF-8 bytes (> 2000B limit).
     with pytest.raises(ValidationError, match="2000 UTF-8 bytes"):
         ManualKnowledgeRequest(
             category="售后政策",
@@ -346,7 +338,6 @@ def test_schema_utf8_byte_validators_reject_poison_pill_payloads() -> None:
             answer="正常回答",
         )
 
-    # Combined questions + answer > 60,000 UTF-8 bytes rejected.
     with pytest.raises(ValidationError, match="60000 UTF-8 bytes"):
         ManualKnowledgeRequest(
             category="售后政策",
@@ -362,13 +353,11 @@ def test_schema_utf8_byte_validators_reject_poison_pill_payloads() -> None:
     )
     assert valid_manual.category == "售后政策"
 
-    # 7501 4-byte emojis = 7501 chars (<= 10000 char limit) but 30,004 UTF-8 bytes (> 30000B limit).
     with pytest.raises(ValidationError, match="30000 UTF-8 bytes"):
         ReviewRequest(approved_answer="🐾" * 7501)
 
     assert ReviewRequest(approved_answer="核准答案").approved_answer == "核准答案"
 
-    # VectorizeStatus supports failed / deleting tombstone states for rag-data dual-write hardening.
     failed_view = KnowledgeChunkView.model_validate(_chunk_row(status="failed"))
     deleting_view = KnowledgeChunkView.model_validate(_chunk_row(status="deleting"))
     assert failed_view.vectorize_status == "failed"
@@ -384,7 +373,6 @@ async def test_client_storage_migration_allows_non_loopback_when_no_migration_ex
         runtime_root=tmp_path,
     )
 
-    # Non-loopback LAN / Docker access without a migration file must NOT return 403.
     async with AsyncClient(
         transport=ASGITransport(app=app, client=("172.18.0.1", 54321)),
         base_url="http://192.168.1.88:8000",
@@ -393,7 +381,6 @@ async def test_client_storage_migration_allows_non_loopback_when_no_migration_ex
         assert response.status_code == 200
         assert response.json() == {"needed": False, "id": None, "rules": []}
 
-    # When a local migration policy file IS present on disk, loopback receives it while remote peers get 403.
     runtime_dir = tmp_path / ".runtime"
     runtime_dir.mkdir(parents=True, exist_ok=True)
     (runtime_dir / "client-storage-migration.json").write_text(
@@ -606,8 +593,8 @@ async def test_ticket_and_refund_actions_persist_idempotent_confirmations_and_40
     app = create_app(
         settings=_make_settings(),
         model=FakeCombinedModel(),
-        session_factory=_FakeSession,  # type: ignore[arg-type]
-        tool_chat_service=object(),  # type: ignore[arg-type]
+        session_factory=_FakeSession,
+        tool_chat_service=object(),
     )
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -698,7 +685,7 @@ def test_chat_and_extraction_requests_enforce_length_caps_and_extra_forbid() -> 
     app = create_app(
         settings=_make_settings(),
         model=FakeCombinedModel(),
-        tool_chat_service=object(),  # type: ignore[arg-type]
+        tool_chat_service=object(),
     )
     with TestClient(
         app,
@@ -740,7 +727,7 @@ def test_rag_eval_report_falls_back_to_readonly_baseline_snapshot(tmp_path: Path
     app = create_app(
         settings=_make_settings(),
         model=FakeCombinedModel(),
-        session_factory=_EmptyFaithSession,  # type: ignore[arg-type]
+        session_factory=_EmptyFaithSession,
         runtime_root=tmp_path,
     )
 
@@ -750,12 +737,10 @@ def test_rag_eval_report_falls_back_to_readonly_baseline_snapshot(tmp_path: Path
         client=("127.0.0.1", 50000),
         headers=LOCAL_HEADERS,
     ) as client:
-        # 1. Neither live report nor baseline exists -> 404.
         missing = client.get("/v1/rag-eval/report")
         assert missing.status_code == 404
         assert missing.json() == {"detail": {"code": "rag_eval_report_not_found"}}
 
-        # 2. Only baseline snapshot exists (fresh git clone) -> 200 with is_baseline_snapshot=True.
         reports_dir = tmp_path / "reports"
         reports_dir.mkdir(parents=True, exist_ok=True)
         baseline_payload = {
@@ -786,7 +771,6 @@ def test_rag_eval_report_falls_back_to_readonly_baseline_snapshot(tmp_path: Path
         assert faith_resp.status_code == 200
         assert "A01" in faith_resp.json()["cases"]
 
-        # 3. Live retrieval-evaluation.json takes precedence over baseline without snapshot flag.
         live_payload = {
             "dataset": {"total_cases": 500},
             "strategies": {"hybrid_rerank": {"mrr": 0.92}},

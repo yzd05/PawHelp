@@ -1,5 +1,3 @@
-"""One-call structured extraction from a bounded conversation batch."""
-
 import json
 from collections.abc import Sequence
 from typing import Annotated, Protocol
@@ -35,7 +33,6 @@ class StructuredOutputModel(Protocol):
 
 
 class ConversationKnowledgeExtractor:
-    """Extract only source-bound QAs from one supplied conversation batch."""
 
     def __init__(self, model: StructuredOutputModel, *, method: str) -> None:
         self._structured_model = model.with_structured_output(

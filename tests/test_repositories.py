@@ -1,5 +1,3 @@
-"""Persistence behavior at the repository boundary."""
-
 from uuid import uuid4
 
 import pytest

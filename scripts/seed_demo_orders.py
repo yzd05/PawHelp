@@ -1,5 +1,3 @@
-"""Initialize stable demo orders without overwriting existing data."""
-
 import argparse
 import asyncio
 from uuid import UUID

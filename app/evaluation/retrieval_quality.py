@@ -1,5 +1,3 @@
-"""Four-strategy retrieval and grounded-answer evaluation."""
-
 from __future__ import annotations
 
 import asyncio
@@ -136,7 +134,6 @@ def group_retrieval_scores(
     *,
     k: int,
 ) -> tuple[float, float]:
-    """Score each required evidence group once within the unified Top-K window."""
 
     if not groups:
         return 0.0, 0.0
@@ -168,7 +165,6 @@ def _split_labels(value: str | None) -> list[str]:
 
 
 def _split_section_groups(value: str | None) -> list[list[str]]:
-    """In the CSV, '+' joins required sections; '|' and '/' name alternatives."""
 
     groups: list[list[str]] = []
     for required in re.split(r"\s*\+\s*", value or ""):
@@ -245,7 +241,6 @@ def load_cases(path: Path) -> list[EvalCase]:
 
 
 class CachedQueryPlanner:
-    """Reuse one query-understanding call across concurrent strategy retrievals."""
 
     def __init__(self, delegate) -> None:
         self._delegate = delegate
@@ -293,7 +288,7 @@ class RetrievalQualityEvaluator:
         self._retry_delay_seconds = retry_delay_seconds
         self._evaluation_source_paths = tuple(evaluation_source_paths) if evaluation_source_paths is not None else None
         self._evidence_checker = evidence_checker or EvidenceSufficiencyChecker(
-            model, method=structured_output_method  # type: ignore[arg-type]
+            model, method=structured_output_method
         )
 
     async def run(
@@ -564,7 +559,6 @@ class RetrievalQualityEvaluator:
     async def _try_model_call(
         self, factory: Callable[[], Awaitable[_CallResult]]
     ) -> tuple[_CallResult | None, str]:
-        """Retry one bounded model call without turning an outage into a zero score."""
 
         for attempt in range(2):
             try:
@@ -604,7 +598,7 @@ class RetrievalQualityEvaluator:
         ]
         parts: list[str] = []
         async for chunk in self._model.astream(messages):
-            text = text_from_chunk(chunk)  # type: ignore[arg-type]
+            text = text_from_chunk(chunk)
             if text:
                 parts.append(text)
         return "".join(parts).strip() or REFUSAL
@@ -642,7 +636,6 @@ def _section_matches(section: str, row: KnowledgeChunk) -> bool:
 
 
 def matching_section_rows(alias: str, rows: Sequence[_EvidenceRow]) -> list[_EvidenceRow]:
-    """Prefer a whole leaf heading; use a unique shorthand only when necessary."""
 
     label = _normalize_match_text(alias)
     exact = [row for row in rows if _normalize_match_text(row.questions) == label]
@@ -652,12 +645,6 @@ def matching_section_rows(alias: str, rows: Sequence[_EvidenceRow]) -> list[_Evi
 
 
 def matching_evidence_groups(case: EvalCase, rows: Sequence[_EvidenceRow]) -> list[list[_EvidenceRow]]:
-    """Resolve benchmark labels to passages that actually contain a labeled fact.
-
-    A parent heading alone is insufficient: the matched passage must have the
-    named leaf heading and support at least one expected point. This remains a
-    document-derived GT proxy, not a human passage-level relevance judgment.
-    """
 
     point_labels = [_normalize_match_text(point) for point in case.expected_points]
     groups: list[list[_EvidenceRow]] = []
@@ -688,7 +675,6 @@ def faithfulness_messages(
     answer: str,
     citations: Sequence[dict[str, object]],
 ) -> list[BaseMessage]:
-    """Spell out JSON-mode fields because compatible providers do not infer schemas."""
 
     return [
         SystemMessage(

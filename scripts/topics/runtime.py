@@ -1,4 +1,3 @@
-"""Full-parameter RoBERTa training and frozen held-out evaluation."""
 import argparse
 from datetime import datetime, timezone
 import importlib.metadata
@@ -14,7 +13,6 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def repo_relative_path(path: Path, root: Path = ROOT) -> str:
-    """Format a path relative to the repository root without leaking workstation drive letters."""
     resolved = path.resolve()
     try:
         return resolved.relative_to(root.resolve()).as_posix()
@@ -25,10 +23,6 @@ def repo_relative_path(path: Path, root: Path = ROOT) -> str:
 
 
 def stage_base(output: Path):
-    """Download official weights into workspace and witness real model loss.
-
-    This is initialization, never a fine-tuned model or a quality result.
-    """
     import torch
     from transformers import AutoModelForSequenceClassification, AutoTokenizer
     if output.exists() and any(output.iterdir()):

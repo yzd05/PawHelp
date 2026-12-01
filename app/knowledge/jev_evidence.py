@@ -1,10 +1,3 @@
-"""TypeSafe Jev as a calibrated second opinion on evidence sufficiency.
-
-Jev answers one Noul (P(yes)) over the same payload the LLM checker reads. In shadow mode the
-LLM decides and Jev is only recorded; in jev mode Jev decides outside the calibrated band and
-the LLM decides inside it, when Jev fails, or when the calibration does not match.
-"""
-
 import asyncio
 import hashlib
 import json
@@ -43,7 +36,6 @@ class JevEvidenceJudge:
         self.client, self.model, self.timeout = client, model, timeout
 
     async def judge(self, question: str, evidence: Sequence[dict[str, object]]) -> dict:
-        """Return {p_yes, model, latency_ms, input_tokens}, or {error, latency_ms}; never raises."""
         started = time.perf_counter()
         try:
             response = await asyncio.wait_for(self.client.system_one(
@@ -58,12 +50,11 @@ class JevEvidenceJudge:
             return {"p_yes": p_yes, "model": str(response.model),
                     "latency_ms": round((time.perf_counter() - started) * 1000),
                     "input_tokens": getattr(usage, "input_tokens", None)}
-        except Exception as error:  # noqa: BLE001
+        except Exception as error:
             return {"error": type(error).__name__, "latency_ms": round((time.perf_counter() - started) * 1000)}
 
 
 def load_jev_bounds(path: Path, model: str) -> tuple[float, float] | str:
-    """(lower, upper) when the published calibration matches this model and prompt, else why not."""
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
         if data.get("purpose") != "jev_evidence_sufficiency":
@@ -83,7 +74,6 @@ def load_jev_bounds(path: Path, model: str) -> tuple[float, float] | str:
 
 
 class JevRoutedChecker:
-    """Same interface as EvidenceSufficiencyChecker; adds Jev per the configured mode."""
 
     def __init__(self, llm: EvidenceSufficiencyChecker, judge: JevEvidenceJudge, *, mode: str,
                  calibration_path: Path) -> None:
@@ -93,7 +83,6 @@ class JevRoutedChecker:
         self._bounds_cache: tuple[float | None, tuple[float, float] | str] = (None, "")
 
     def bounds(self) -> tuple[float, float] | str:
-        """Calibration for the configured model, re-read only when the file changes."""
         try:
             mtime = self.calibration_path.stat().st_mtime
         except OSError as error:
@@ -108,7 +97,6 @@ class JevRoutedChecker:
         evidence: Sequence[dict[str, object]],
         note: str | None = None,
     ) -> JudgedDecision:
-        """The LLM decides; Jev is recorded only if it finishes first, so it never adds latency."""
         jev_task = asyncio.create_task(self.judge.judge(question, evidence))
         try:
             decision = await self.llm.check(question, evidence)
@@ -127,8 +115,6 @@ class JevRoutedChecker:
 
     async def check(self, question: str, evidence: Sequence[dict[str, object]]) -> JudgedDecision:
         decision = await self._decide(question, evidence)
-        # Logged, not added to the gate's confidence record: pipeline.py is part of the
-        # relevance-calibration fingerprint, so editing it would uncalibrate the prefilter.
         logger.info("evidence judge=%s useful=%s jev=%s", decision.judge, decision.useful,
                     json.dumps(decision.jev, ensure_ascii=False))
         return decision
@@ -162,4 +148,3 @@ def build_evidence_checker(settings, model) -> EvidenceSufficiencyChecker | JevR
     return JevRoutedChecker(llm, JevEvidenceJudge(client, model=settings.jev_model,
                                                   timeout=settings.jev_timeout_seconds),
                             mode=settings.evidence_judge, calibration_path=Path(settings.jev_calibration_path))
-

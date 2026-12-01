@@ -1,5 +1,3 @@
-"""Report metadata must identify every route whose answer was generated."""
-
 from pathlib import Path
 
 from app.evaluation.retrieval_quality import EvalCase

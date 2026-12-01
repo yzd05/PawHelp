@@ -1,5 +1,3 @@
-"""Live tool snapshots: non-blocking local registration + cached MCP discovery with backoff."""
-
 from __future__ import annotations
 
 import asyncio
@@ -37,7 +35,6 @@ def _transport_failure(error: BaseException) -> bool:
 
 
 def _bind_mcp_runtime(raw_tool: BaseTool, runtime: ToolRuntime) -> BaseTool:
-    """Bind the turn's trusted ToolRuntime around a cached MCP tool without cross-turn state leakage."""
 
     async def invoke_bound(**kwargs: Any) -> Any:
         token = _active_runtime.set(runtime)
@@ -56,7 +53,6 @@ def _bind_mcp_runtime(raw_tool: BaseTool, runtime: ToolRuntime) -> BaseTool:
 
 
 class ToolCatalog:
-    """Provide turn-scoped tool registries with non-blocking policy/plugin mtime caching and MCP TTL/backoff."""
 
     def __init__(
         self,
@@ -79,7 +75,6 @@ class ToolCatalog:
         self._client: MultiServerMCPClient | None = None
 
     def invalidate(self) -> None:
-        """Clear cached MCP discovery state and backoff counters."""
 
         self._mcp_cache.clear()
         self._mcp_backoff.clear()
@@ -140,7 +135,6 @@ class ToolCatalog:
             return self._client
 
         async def inject_scenario(request: Any, handler: Any) -> Any:
-            # Private server headers are built from owned DB snapshots, never model arguments.
             runtime = _active_runtime.get()
             if runtime is None or runtime.order_data is None:
                 raise TransientToolError("MCP scenario runtime is unavailable")
@@ -232,7 +226,6 @@ class ToolCatalog:
     async def snapshot(self, runtime: ToolRuntime) -> ToolRegistry:
         registry = ToolRegistry(runtime=runtime)
         for tool in self.builder(runtime):
-            # The public compatibility builder is not active in the conversation workflow.
             if tool.name not in {"query_logistics", "query_faq"}:
                 registry.register(tool)
 
@@ -257,7 +250,6 @@ class ToolCatalog:
             for server, tools in zip(_SERVERS, discovered_lists)
             for raw_tool in tools
         ]
-        # An unknown denied name cannot shadow another server's locally approved tool.
         for spec in sorted(candidates, key=lambda candidate: candidate.permission == "deny"):
             try:
                 registry.register(spec)

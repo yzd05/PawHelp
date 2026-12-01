@@ -1,5 +1,3 @@
-"""Public knowledge-console page and API workflow."""
-
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -194,8 +192,8 @@ def test_knowledge_console_page_and_complete_api_workflow() -> None:
     app = create_app(
         settings=settings(),
         model=FakeCombinedModel(),
-        session_factory=UnusedSessionFactory(),  # type: ignore[arg-type]
-        knowledge_admin_service=service,  # type: ignore[arg-type]
+        session_factory=UnusedSessionFactory(),
+        knowledge_admin_service=service,
     )
 
     with TestClient(
@@ -318,10 +316,10 @@ def test_material_preview_is_structured_and_confined_to_knowledge_root(
         encoding="utf-8",
     )
     service = KnowledgeAdminService(
-        None,  # type: ignore[arg-type]
-        None,  # type: ignore[arg-type]
-        None,  # type: ignore[arg-type]
-        None,  # type: ignore[arg-type]
+        None,
+        None,
+        None,
+        None,
         documents_root=tmp_path,
         vectorize_batch_size=16,
     )
@@ -376,10 +374,10 @@ async def test_manual_create_rejects_an_existing_exact_identity(
         lambda session: DuplicateRepository(),
     )
     service = KnowledgeAdminService(
-        _DuplicateSessionFactory(),  # type: ignore[arg-type]
-        None,  # type: ignore[arg-type]
-        None,  # type: ignore[arg-type]
-        None,  # type: ignore[arg-type]
+        _DuplicateSessionFactory(),
+        None,
+        None,
+        None,
         documents_root=tmp_path,
         vectorize_batch_size=16,
     )
@@ -422,7 +420,6 @@ async def test_material_sync_scope_never_replaces_manual_or_conversation_knowled
 
 
 class _ScriptedConsistencyModel:
-    """Judges a candidate by its question; an exception stands for an unavailable provider."""
 
     def __init__(self, decisions):
         self.decisions, self.payloads = decisions, []
@@ -454,9 +451,9 @@ def _checked_service(tmp_path, decisions, session_factory=None):
     checker = KnowledgeConsistencyChecker(
         _OfficialShippingRuleSearch(), model, method="json_schema")
     service = KnowledgeAdminService(
-        session_factory or _DuplicateSessionFactory(), None, None, None,  # type: ignore[arg-type]
+        session_factory or _DuplicateSessionFactory(), None, None, None,
         documents_root=tmp_path, vectorize_batch_size=16, consistency_checker=checker,
-        conversation_extractor=SimpleNamespace(extract=None),  # type: ignore[arg-type]
+        conversation_extractor=SimpleNamespace(extract=None),
     )
     return service, model
 
@@ -478,7 +475,7 @@ def test_manual_entry_contradicting_a_document_is_refused_before_any_write(
     monkeypatch.setattr(knowledge_admin_module, "KnowledgeRepository", lambda session: NoInsertRepository())
     service, model = _checked_service(tmp_path, {"邮费是多少": decision})
     app = create_app(settings=settings(), model=FakeCombinedModel(),
-                     session_factory=UnusedSessionFactory(),  # type: ignore[arg-type]
+                     session_factory=UnusedSessionFactory(),
                      knowledge_admin_service=service)
 
     with TestClient(
@@ -568,8 +565,8 @@ async def test_overview_warns_when_kept_entries_changed_after_calibration(monkey
     calibration = tmp_path / "calibration.json"
     calibration.write_text(json.dumps({"kept_entries_sha256": kept_entries_sha256(calibrated)}), encoding="utf-8")
     service = KnowledgeAdminService(
-        lambda: _AsyncContext(), None, SimpleNamespace(count_entities=lambda: 98, collection_name="test"),  # type: ignore[arg-type]
-        None, documents_root=tmp_path, vectorize_batch_size=16, calibration_path=calibration)  # type: ignore[arg-type]
+        lambda: _AsyncContext(), None, SimpleNamespace(count_entities=lambda: 98, collection_name="test"),
+        None, documents_root=tmp_path, vectorize_batch_size=16, calibration_path=calibration)
 
     assert (await service.overview()).calibration_entries_changed is False
     kept.append(SimpleNamespace(id=1013, source_kind="manual", questions="邮费在哪里看", answer="结算页显示。"))

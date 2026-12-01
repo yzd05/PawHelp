@@ -1,4 +1,3 @@
-"""Evidence signals and reproducible threshold calibration, not probabilities."""
 from dataclasses import dataclass
 import hashlib
 import json
@@ -12,9 +11,6 @@ from app.prompts import QUERY_UNDERSTANDING_SYSTEM_TEMPLATE
 logger = logging.getLogger(__name__)
 
 _KNOWLEDGE_CODE = Path(__file__).resolve().parent
-# Everything that changes the evidence or scores the gate sees on the served path.
-# Deliberately decoupled from chat generation model ``openai_model`` so any
-# chat provider shares the calibrated relevance prefilter out of the box.
 SCORING_SOURCES = ("chunking.py", "embedding.py", "reranking.py", "search.py", "query_understanding.py", "pipeline.py")
 SCORING_SETTINGS = (
     "embedding_model",
@@ -34,7 +30,6 @@ def evidence_signals(evidence):
     scores = sorted([float(x.get("score", 0)) for x in evidence if x.get("answer") and math.isfinite(float(x.get("score", 0)))], reverse=True)
     top1 = max(0., min(1., scores[0])) if scores else 0.
     top2 = max(0., min(1., scores[1])) if len(scores) > 1 else 0.
-    # Count is diagnostic only: weak neighbours must not create a fixed bonus.
     valid = sum(s >= top1 * .5 and s > 0 for s in scores)
     weighted_count = sum(max(0., min(1., s)) for s in scores)
     margin = max(0., top1 - top2)
@@ -43,12 +38,10 @@ def evidence_signals(evidence):
 
 
 def _text_bytes(path):
-    # A checkout with autocrlf must hash the same as the committed LF text.
     return path.read_bytes().replace(b"\r\n", b"\n")
 
 
 def scoring_fingerprint(root, settings):
-    """Bind a calibration to the documents, scoring code, rewrite prompt, and retrieval parameters."""
     digest = hashlib.sha256()
     for path in sorted(Path(root).rglob("*.md")):
         digest.update(path.relative_to(root).as_posix().encode())
@@ -61,8 +54,6 @@ def scoring_fingerprint(root, settings):
                              sort_keys=True, default=str).encode())
     backend = getattr(settings, "retrieval_backend", "local")
     if backend != "local":
-        # The local fingerprint stays byte-identical; a hosted runtime of the same weights is
-        # not assumed to score identically, so it must carry its own calibration.
         host = urlsplit(str(getattr(settings, "retrieval_api_base_url", ""))).hostname or ""
         logits = bool(getattr(settings, "retrieval_api_rerank_logits", False))
         digest.update(f"retrieval_backend={backend};host={host};logits={logits}".encode())
@@ -71,7 +62,6 @@ def scoring_fingerprint(root, settings):
 
 
 def kept_entries_sha256(rows):
-    """Hash the non-document entries served alongside the documents; they change at runtime."""
     digest = hashlib.sha256()
     for row in sorted(rows, key=lambda row: row.id):
         digest.update(json.dumps([row.id, row.source_kind, row.questions, row.answer], ensure_ascii=False).encode())
@@ -127,7 +117,6 @@ class EvidenceGate:
 
 
 def calibrate(rows, *, reranker_model, scoring_hash, dataset_hash, validation_rows=None):
-    """Calibrate relevance only; completeness is a separate mandatory runtime check."""
     ordered = sorted(rows, key=lambda r: hashlib.sha256(r["case_id"].encode()).hexdigest())
     if len(ordered) < 30 or any(type(r.get("sufficient")) is not bool for r in ordered):
         raise ValueError("校准至少需要 30 条独立标注的充分/不足样例")

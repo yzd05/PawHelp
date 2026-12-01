@@ -1,4 +1,3 @@
-"""Grouped multilabel split and local training-only augmentation."""
 from collections import Counter, defaultdict
 import argparse
 from pathlib import Path
@@ -9,11 +8,6 @@ from app.topics.taxonomy import TOPIC_NAMES, TAXONOMY_HASH, validate_labels
 
 
 def split_groups(rows: list[dict], seed: int = 42) -> dict[str, list[dict]]:
-    """Greedy iterative multilabel balancing of whole lineage groups.
-
-    Ratios are targets, not an exact promise when groups cannot be divided.
-    Exact text duplicates also share a component even across source groups.
-    """
     if not rows:
         raise ValueError("empty corpus")
     parent = list(range(len(rows)))
@@ -89,7 +83,6 @@ def split_groups(rows: list[dict], seed: int = 42) -> dict[str, list[dict]]:
 
 
 def augment_train(rows: list[dict], forbidden: set[str]) -> list[dict]:
-    """Bounded local wording changes; no new facts, negation or labels."""
     output = list(rows)
     seen = forbidden | {text_key(row["text"]) for row in rows}
     for row in rows:

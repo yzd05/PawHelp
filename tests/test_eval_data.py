@@ -1,5 +1,3 @@
-"""Integrity checks for the hand-labelled real-model evaluation data."""
-
 import json
 from pathlib import Path
 
@@ -27,13 +25,11 @@ REQUIRED_CHAT_IDS = {
 
 
 def load_jsonl(path: Path) -> list[dict[str, object]]:
-    """Load a labelled JSONL fixture without silently ignoring blank rows."""
 
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
 
 
 def test_extraction_cases_are_valid_and_cover_required_scenarios() -> None:
-    """Catch missing or malformed labels before a live model run is trusted."""
 
     cases = load_jsonl(EXTRACTION_CASES)
     ids = [case["id"] for case in cases]
@@ -50,7 +46,6 @@ def test_extraction_cases_are_valid_and_cover_required_scenarios() -> None:
 
 
 def test_chat_cases_are_valid_and_cover_required_scenarios() -> None:
-    """Catch non-runnable chat labels or assertions that cannot evaluate behavior."""
 
     cases = load_jsonl(CHAT_CASES)
     ids = [case["id"] for case in cases]
@@ -75,7 +70,6 @@ def test_chat_cases_are_valid_and_cover_required_scenarios() -> None:
 
 
 def test_intent_cases_are_valid_and_their_route_labels_agree_with_the_router() -> None:
-    """A label the router cannot reach would make a live run fail for the wrong reason."""
 
     from scripts.run_intent_evals import load_cases
 
@@ -94,13 +88,11 @@ def test_jev_intent_cases_agree_with_the_router_and_keep_a_fixed_split() -> None
     assert len({case["question"] for case in cases}) == len(cases)
     for case in cases:
         assert case["label_source"] in {"claude", "user_reviewed"}
-        # Fixed before any model run: every fifth case of each group is validation.
         assert case["split"] == ("validation" if int(case["id"].rsplit("_", 1)[1]) % 5 == 0 else "train")
     _assert_route_labels_agree(cases)
 
 
 def test_retired_laptop_retrieval_fixture_is_removed() -> None:
-    """Keep only the 500-case pet-supplies retrieval benchmark, never legacy laptop rows."""
 
     assert not (EVALS_DIR / "retrieval_quality_cases.jsonl").exists()
     assert (EVALS_DIR / "customer_service_500.csv").is_file()
@@ -116,7 +108,6 @@ def _assert_route_labels_agree(cases) -> None:
     assert len(ids) == len(set(ids))
     all_kinds = get_args(IntentDecision.model_fields["task_kind"].annotation)
     for case in cases:
-        # An unlabelled task_kind means the route must hold whichever kind the model picks.
         for intent in case["intents"]:
             for kind in [case["task_kind"]] if case["task_kind"] else all_kinds:
                 decision = IntentDecision(intent=intent, confidence=0.95, task_kind=kind,

@@ -1,5 +1,3 @@
-"""One persistent data source for demo cards, business tools and refund checks."""
-
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import hashlib
@@ -12,7 +10,7 @@ from app.database.models import Order, Shipment, ShipmentEvent
 
 
 class OrderNotFound(LookupError):
-    """Missing and foreign orders deliberately have the same public result."""
+    pass
 
 
 def utc_text(value: datetime | None) -> str | None:
@@ -47,12 +45,6 @@ class OrderRepository:
         self._session = session
 
     async def seed_demo(self, user_id: str, *, at: datetime | None = None) -> bool:
-        """Initialize one user's fixtures atomically; never reset an existing order set.
-
-        Dates are anchored once, in UTC. A concurrent initializer may wait for the
-        first INSERT, then uses the persisted winner's dates for all shipment rows.
-        The caller commits the entire order/shipments/events transaction together.
-        """
 
         if not user_id:
             raise ValueError("a trusted user identity is required")
@@ -73,7 +65,6 @@ class OrderRepository:
                 delivered_at=None if delivered_days is None else now - timedelta(days=delivered_days),
             )
             await self._session.execute(statement.on_duplicate_key_update(order_id=statement.inserted.order_id))
-        # Locking reads see the winning transaction even with MySQL REPEATABLE READ.
         orders = list(await self._session.scalars(
             select(Order).where(Order.user_id == user_id).order_by(Order.order_id).with_for_update()
         ))

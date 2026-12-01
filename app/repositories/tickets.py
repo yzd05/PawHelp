@@ -1,5 +1,3 @@
-"""Idempotent human-support ticket persistence."""
-
 from sqlalchemy import func
 from sqlalchemy.dialects.mysql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -8,7 +6,6 @@ from app.database.models import Ticket
 
 
 class TicketRepository:
-    """Use a stable tool-derived ticket number as the retry boundary."""
 
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
@@ -22,7 +19,6 @@ class TicketRepository:
         ticket_type: str,
         status: str,
     ) -> tuple[Ticket, bool]:
-        """Insert once; a duplicate ticket identity is a successful retry."""
 
         result = await self._session.execute(
             insert(Ticket)

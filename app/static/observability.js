@@ -16,7 +16,6 @@
   let loadVersion = 0;
   let calibrationVersion = 0;
 
-  // Soft Neo-Brutalist palette with muted comparison tones and spotlight accents.
   const COLORS = {
     ink: "#1f2937",
     rule: "#e5e5e5",

@@ -1,5 +1,3 @@
-"""Workflow routing and bounded agent tool loop, with scripted models only."""
-
 import pytest
 from langchain_core.messages import AIMessage, AIMessageChunk, ToolMessage
 

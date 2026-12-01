@@ -1,4 +1,3 @@
-"""Multilabel metrics and threshold policy, shared by evaluation and serving."""
 import math
 
 from app.topics.taxonomy import TOPIC_NAMES
@@ -12,8 +11,6 @@ def labels_from_scores(scores: list[float], threshold: float) -> list[str]:
     if len(scores) != len(TOPIC_NAMES) or not 0 < threshold < 1 or any(not math.isfinite(s) or not 0 <= s <= 1 for s in scores):
         raise ValueError("invalid probability vector or threshold")
     labels = [label for label, score in zip(TOPIC_NAMES, scores) if score >= threshold and label != "其他"]
-    # Other is exclusive. No specific class over threshold is an explicit
-    # fallback, not evidence that the model confidently recognized 'other'.
     return labels or ["其他"]
 
 
@@ -45,7 +42,6 @@ def evaluate(expected: list[list[str]], predicted: list[list[str]]) -> dict:
 
 
 def evaluate_sources(expected, predicted, sources):
-    """Do not hide a tiny real holdout inside a mostly synthetic aggregate."""
     if len(sources)!=len(expected) or len(predicted)!=len(expected):
         raise ValueError('source/prediction/label arrays must align')
     return {source:evaluate([e for e,s in zip(expected,sources) if s==source],
@@ -60,6 +56,5 @@ def scan_threshold(expected: list[list[str]], scores: list[list[float]]) -> dict
         report = evaluate(expected, [labels_from_scores(row, threshold) for row in scores])
         trials.append({"threshold": threshold, "micro_f1": report["micro"]["f1"], "macro_f1": report["macro"]["f1"],
             "fp": report["errors"]["false_positive_labels"], "fn": report["errors"]["false_negative_labels"]})
-    # Deterministic ties: fewer false positives, then higher threshold.
     chosen = max(trials, key=lambda row: (row["micro_f1"], -row["fp"], row["threshold"]))
     return {"selection_split": "validation_only", "tie_rule": "micro_f1, fewer_fp, higher_threshold", "chosen": chosen, "trials": trials}

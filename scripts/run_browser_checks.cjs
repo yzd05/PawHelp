@@ -1,4 +1,3 @@
-// Offline headless browser runner for DOMPurify XSS, streaming Markdown, and strict CSP3 assertions.
 "use strict";
 
 const { execFileSync, spawn } = require("node:child_process");
@@ -50,7 +49,6 @@ function findBrowserBinary() {
         .find((line) => line && fs.existsSync(line));
       if (first) return first;
     } catch (_) {
-      // Try next candidate.
     }
   }
 

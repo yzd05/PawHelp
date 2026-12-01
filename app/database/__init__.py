@@ -1,5 +1,3 @@
-"""Database primitives and ORM models for customer service and knowledge."""
-
 from app.database.base import Base
 from app.database.models import (
     Conversation,

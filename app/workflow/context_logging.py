@@ -1,5 +1,3 @@
-"""Local rotating context logs. These logs may contain customer personal data."""
-
 import logging
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
@@ -7,7 +5,6 @@ from typing import Callable
 
 
 def configure_context_logging(root: Path) -> Callable[[], None]:
-    """Attach the rotating context log; the returned callable detaches it again."""
 
     path = root / "log" / "app.log"
     path.parent.mkdir(exist_ok=True)

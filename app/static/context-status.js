@@ -1,4 +1,3 @@
-/* Subtle background conversation-organization indicator: never blocks user input. */
 (function () {
   "use strict";
   function create({ element, getContext, userId, intervalMs = 2000, timeoutMs = 4000, maxIdlePolls = 3 }) {

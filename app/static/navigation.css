@@ -1,6 +1,6 @@
 @import url('/static/console.css');
 
-/* Shared Manga / Soft Neo-Brutalist navigation, independent of each page's content layout. */
+
 [data-app-navigation].app-nav {
   display: flex;
   flex-wrap: wrap;
