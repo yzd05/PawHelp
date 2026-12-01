@@ -9,16 +9,18 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.api.auth import (
     _local_page_request,
     authorize,
+    authorize_private_read,
     bind_admin_settings,
     local_page_request,
 )
 from app.config import Settings
+from app.database.models import RequestObservation
 from app.evaluation.dashboard import calibration_report, trend_report
 from app.evaluation.pipeline import EvaluationPipeline, cost_by_intent
 from app.flywheel import Flywheel
@@ -67,7 +69,7 @@ def operations_router(
         except (ConversationNotFound, LookupError) as error:
             raise HTTPException(status_code=404, detail="回答不存在") from error
 
-    @admin.get("/api/review")
+    @admin.get("/api/review", dependencies=[Depends(authorize_private_read)])
     async def list_reviews(
         status: Literal["全部", "待审", "通过", "驳回"] = "待审",
         offset: int = 0,
@@ -84,7 +86,7 @@ def operations_router(
         except ValueError as error:
             raise HTTPException(status_code=409, detail=str(error)) from error
 
-    @admin.get("/api/review/{review_id}")
+    @admin.get("/api/review/{review_id}", dependencies=[Depends(authorize_private_read)])
     async def detail(review_id: int) -> dict[str, Any]:
         try:
             return await flywheel.detail(review_id)
@@ -148,6 +150,21 @@ def operations_router(
             settings,
             getattr(pipeline, "root", Path(__file__).resolve().parents[2]),
         )
+
+    @admin.post("/api/observability/clear-failed")
+    async def clear_failed_observations() -> dict[str, int]:
+        async with sessions() as session, session.begin():
+            rows = list(await session.scalars(select(RequestObservation)))
+            deleted = 0
+            for row in rows:
+                usages = row.model_usage if isinstance(row.model_usage, list) else []
+                if row.status == "failed" or any(
+                    isinstance(item, dict) and item.get("status") == "failed"
+                    for item in usages
+                ):
+                    await session.delete(row)
+                    deleted += 1
+        return {"deleted": deleted}
 
     @admin.post("/api/observability/evaluate")
     async def evaluate() -> dict[str, Any]:

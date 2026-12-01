@@ -319,10 +319,29 @@
     for (const key of ["q", "source", "review_status"]) {
       if (params.get(key)) request.set(key, params.get(key));
     }
-    const [report, distribution] = await Promise.all([
-      api(`/api/topics/questions?${request}`),
-      api("/api/topics/distribution"),
-    ]);
+    let report;
+    let distribution;
+    try {
+      [report, distribution] = await Promise.all([
+        api(`/api/topics/questions?${request}`),
+        api("/api/topics/distribution"),
+      ]);
+    } catch (error) {
+      if (String(error.message || "").includes("隐藏访客提问明细")) {
+        heading(`${label} · 买家提问明细`, "检视已脱敏的买家真实问法、触发来源与知识审核进度。");
+        const box = section("脱敏买家提问列表");
+        box.append(
+          node(
+            "p",
+            "为保护在线体验访客的提问隐私，公开演示环境默认隐藏逐条买家提问原文（主题分布统计与分类模型评估报告仍可免密浏览）。维护人员可点击左下角「设置访问凭证」输入管理员密钥解锁。",
+            "empty-list",
+          ),
+        );
+        box.append(link("/topics", "← 返回咨询热点分布", "topic-action"));
+        return;
+      }
+      throw error;
+    }
 
     heading(`${label} · 买家提问明细`, "检视已脱敏的买家真实问法、触发来源与知识审核进度。");
     const categories = node("nav", undefined, "topic-category-tabs");
@@ -966,8 +985,8 @@
     cards([
       [
         "分类推理服务",
-        service.online ? (sameVersion ? "在线就绪" : "版本待核对") : "服务离线",
-        "用于离线热点归类，不影响实时客服对话",
+        service.online ? (sameVersion ? "在线就绪" : "版本待核对") : "离线批处理",
+        "按批离线运行，不影响实时客服对话",
       ],
       ["累计已归类", distribution?.total ?? "—", "已写入主题标签的买家提问"],
       ["待批量归类", distribution?.pending_merged ?? "—", "已完成同义归并的待分类问题"],
@@ -989,8 +1008,7 @@
     if (!service.online) {
       notice(
         quality,
-        "分类推理服务当前未启动，新增提问暂不执行自动归类；历史咨询热点数据仍可正常查阅。",
-        "warning",
+        "分类推理采用离线按批运行模式（当前未常驻启动推理进程）；独立测试集评估报告与历史咨询热点可正常查阅。",
       );
     }
     const statuses = evaluation?.per_class.map((row) => grade(row, report)) || [];

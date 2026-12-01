@@ -1,0 +1,42 @@
+{
+  "base_model": "hfl/chinese-roberta-wwm-ext",
+  "base_revision": "5c58d0b8ec1d9014354d691c538661bf00bfdb44",
+  "model_version": "63b4e0fccf53ac730747",
+  "taxonomy_hash": "69f5dd2d224fa8a9ae952e957d635407c0e78b2464b5dab44fd2c8129e8e6c41",
+  "labels": [
+    "退换货",
+    "物流",
+    "尺码",
+    "发票",
+    "质量问题",
+    "运费",
+    "优惠活动",
+    "价保",
+    "支付",
+    "订单修改",
+    "库存补货",
+    "商品信息",
+    "保修维修",
+    "账号",
+    "会员积分",
+    "评价",
+    "其他"
+  ],
+  "threshold": 0.5,
+  "max_length": 128,
+  "selection": "best validation micro-F1 checkpoint; validation-only threshold scan",
+  "trainable_parameters": 102280721,
+  "dataset": "data/topic-classifier/dataset",
+  "manifest_hash": "1f9ce28ec44e86b0e4bcf9a12140e81fe6c9a78d8f64f56e20539be4fe90d19d",
+  "dataset_hashes": {
+    "train": "9c27b0f82e5bd18b285cf2c38c806d2bd24ffa31b6c70c418f48c5374b020c8a",
+    "val": "917a65a63f3bfa936c85ee499efb51d296a857032a2a73e6210805b6e875f98a",
+    "test": "eca12c5c7bf350f4c9e8ae251f992773c3caf2629dacf32aa718fef6a7305b23"
+  },
+  "policy": "specific labels over threshold, exclusive other fallback; no argmax invented topic",
+  "versions": {
+    "torch": "2.14.0+cu130",
+    "transformers": "5.17.0",
+    "accelerate": "1.15.0"
+  }
+}

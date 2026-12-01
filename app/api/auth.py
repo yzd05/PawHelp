@@ -97,6 +97,28 @@ def has_admin_credentials(request: Request, x_admin_token: str | None = None) ->
     return bool(x_admin_token) or request.headers.get("x-pawhelp-local-admin") == "1"
 
 
+def authorize_private_read(
+    request: Request,
+    x_admin_token: Annotated[str | None, Header()] = None,
+) -> None:
+    """Require operator credentials even in PUBLIC_DEMO_READONLY mode for visitor question text."""
+
+    if not _public_demo_readonly(request):
+        authorize(request, x_admin_token)
+        return
+    if x_admin_token is not None:
+        authorize(request, x_admin_token)
+        return
+    if request.headers.get("x-pawhelp-local-admin") == "1" and local_page_request(
+        request
+    ):
+        return
+    raise HTTPException(
+        status_code=403,
+        detail="公开演示环境已隐藏访客提问明细，请点击左下角「设置访问凭证」输入管理员密钥后查看",
+    )
+
+
 def authorize(
     request: Request,
     x_admin_token: Annotated[str | None, Header()] = None,

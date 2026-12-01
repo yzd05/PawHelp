@@ -478,16 +478,27 @@
     const result = await api(`/api/observability?days=${byId("days").value || 7}`);
     if (version !== loadVersion) return;
     const c = result.configuration;
+    const langfuseEnabled = Boolean(result.costs.langfuse_enabled);
     byId("configuration").textContent =
-      `Langfuse 追踪：${result.costs.langfuse_enabled ? "已启用" : "未启用"}` +
+      `Langfuse 追踪：${langfuseEnabled ? "已启用" : "未启用（使用内置用量台账）"}` +
       ` · 知识归纳周期：${c.flywheel_interval_seconds ? `${c.flywheel_interval_seconds}s` : "手动"}` +
       ` · 自动评估周期：${c.evaluation_interval_seconds ? `${c.evaluation_interval_seconds}s` : "手动"}` +
       ` · 抽样每桶 ${c.sample_per_bucket} 题（单轮上限 ${c.max_model_calls} 次调用）`;
-    try {
-      const url = new URL(c.langfuse_url);
-      if (["http:", "https:"].includes(url.protocol)) byId("langfuse").href = url.href;
-    } catch {
-      /* Keep the safe default link. */
+    const langfuseLink = byId("langfuse");
+    if (langfuseLink) {
+      langfuseLink.hidden = !langfuseEnabled;
+      if (langfuseEnabled) {
+        try {
+          const url = new URL(c.langfuse_url);
+          if (["http:", "https:"].includes(url.protocol)) langfuseLink.href = url.href;
+        } catch {
+          langfuseLink.hidden = true;
+        }
+      }
+    }
+    const clearBtn = byId("clearFailed");
+    if (clearBtn) {
+      clearBtn.hidden = !(result.costs.summary?.failed_calls > 0);
     }
     renderCosts(result.costs);
     if (calVersion === calibrationVersion) renderCalibration(result.calibration);
@@ -511,6 +522,17 @@
   }
 
   byId("load").addEventListener("click", () => busy(byId("load"), loadObservations));
+  byId("clearFailed")?.addEventListener("click", () => {
+    if (
+      window.confirm("将删除用量台账中状态为失败的历史调试记录（不影响正常对话统计），是否继续？")
+    ) {
+      busy(byId("clearFailed"), async () => {
+        const res = await api("/api/observability/clear-failed", "POST");
+        await loadObservations();
+        byId("status").textContent = `已清理 ${res.deleted} 条历史异常记录。`;
+      });
+    }
+  });
   byId("days").addEventListener("change", () => busy(byId("load"), loadObservations));
   byId("group").addEventListener("change", renderTrend);
   byId("analyzeCalibration").addEventListener("click", () =>

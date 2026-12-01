@@ -1,0 +1,46 @@
+{
+  "size": 30,
+  "label_counts": {
+    "退换货": 6,
+    "物流": 3,
+    "尺码": 3,
+    "发票": 2,
+    "质量问题": 4,
+    "运费": 4,
+    "优惠活动": 2,
+    "价保": 1,
+    "支付": 2,
+    "订单修改": 2,
+    "库存补货": 1,
+    "商品信息": 3,
+    "保修维修": 2,
+    "账号": 2,
+    "会员积分": 2,
+    "评价": 1,
+    "其他": 1
+  },
+  "invalid": [],
+  "taxonomy_hash": "69f5dd2d224fa8a9ae952e957d635407c0e78b2464b5dab44fd2c8129e8e6c41",
+  "sha256": "cb966a1c53fc3e09dc7412961b12dd13a0896c35f6bde370466aab5b95e997fb",
+  "exact_match": 0.9666666666666667,
+  "errors": [
+    {
+      "id": "g23",
+      "text": "退货包裹到哪了运费险怎么理赔",
+      "labels": [
+        "物流",
+        "运费"
+      ],
+      "original_clean_text": "退货包裹到哪了运费险怎么理赔",
+      "expected_labels": [
+        "退换货",
+        "物流",
+        "运费"
+      ],
+      "label_status": "llm_prelabel_unreviewed",
+      "taxonomy_hash": "69f5dd2d224fa8a9ae952e957d635407c0e78b2464b5dab44fd2c8129e8e6c41",
+      "provider_model": "deepseek-v4-flash"
+    }
+  ],
+  "gate_passed": true
+}

@@ -33,10 +33,16 @@ services:
         value: "25"
       - key: CHAT_GLOBAL_DAILY_LIMIT
         value: "200"
+      - key: INPUT_PRICE_PER_MILLION
+        value: "0.15"
+      - key: OUTPUT_PRICE_PER_MILLION
+        value: "0.60"
       - key: DB_POOL_SIZE
         value: "4"
       - key: DB_MAX_OVERFLOW
         value: "4"
+      - key: ADMIN_TOKEN
+        generateValue: true
       - key: OPENAI_API_KEY
         sync: false
       - key: RETRIEVAL_API_KEY

@@ -8,7 +8,7 @@ from httpx import ASGITransport, AsyncClient
 import pytest
 from pydantic import BaseModel, SecretStr
 
-from app.api.auth import authorize, bind_admin_settings
+from app.api.auth import authorize, authorize_private_read, bind_admin_settings
 from app.api.rate_limit import ChatRateLimiter
 from app.config import Settings
 from app.llm import create_chat_model, normalize_openai_base_url
@@ -367,6 +367,10 @@ async def test_public_demo_readonly_allows_remote_gets_and_blocks_mutations() ->
     async def read_dashboard() -> dict[str, bool]:
         return {"visible": True}
 
+    @app.get("/api/private-questions", dependencies=[Depends(authorize_private_read)])
+    async def read_private_questions() -> dict[str, bool]:
+        return {"questions": True}
+
     @app.post("/api/dashboard/mutate")
     async def write_dashboard() -> dict[str, bool]:
         return await mutated()
@@ -380,6 +384,17 @@ async def test_public_demo_readonly_allows_remote_gets_and_blocks_mutations() ->
         )
         assert read_resp.status_code == 200
         assert read_resp.json() == {"visible": True}
+
+        private_resp = await remote.get(
+            "/api/private-questions", headers={"X-PawHelp-Local-Admin": "1"}
+        )
+        assert private_resp.status_code == 403
+        assert "隐藏访客提问明细" in private_resp.json()["detail"]
+
+        authed_private = await remote.get(
+            "/api/private-questions", headers={"X-Admin-Token": "secret-operator-token"}
+        )
+        assert authed_private.status_code == 200
 
         write_resp = await remote.post(
             "/api/dashboard/mutate", headers={"X-PawHelp-Local-Admin": "1"}
@@ -418,5 +433,24 @@ def test_tidb_cloud_mysql_url_auto_upgrades_driver_and_attaches_tls() -> None:
     for line in raw_bytes.decode("utf-8").splitlines():
         entry = line.strip().lower()
         assert not entry.startswith(forbidden_prefixes), f"bloat package in requirements-deploy.txt: {line}"
+
+
+def test_tracked_topic_classifier_reports_are_valid_and_path_sanitized() -> None:
+    from pathlib import Path
+    from app.topics.reports import acceptance_reports
+
+    root = Path(__file__).resolve().parents[1]
+    projected = acceptance_reports(root)
+    assert projected["model"]["present"] is True
+    assert projected["evaluation"]["present"] is True
+    assert projected["evaluation"]["stale"] is False
+    assert projected["threshold"]["present"] is True
+    assert projected["errors"]["present"] is True
+    assert projected["errors"]["stale"] is False
+
+    threshold_text = (root / "data/topic-classifier/model/threshold.json").read_text(encoding="utf-8")
+    assert "MewHelp" not in threshold_text
+    assert "F:\\" not in threshold_text
+
 
 

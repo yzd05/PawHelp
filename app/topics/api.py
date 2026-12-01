@@ -10,7 +10,7 @@ import httpx
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.api.auth import authorize, bind_admin_settings
+from app.api.auth import authorize, authorize_private_read, bind_admin_settings
 from app.topics.data import redact
 from app.topics.pool import TopicPool
 from app.topics.reports import acceptance_reports
@@ -71,7 +71,7 @@ def topic_router(
         ]
         return result
 
-    @admin.get("/api/topics/questions")
+    @admin.get("/api/topics/questions", dependencies=[Depends(authorize_private_read)])
     async def questions(
         label: str,
         page: int = Query(1, ge=1),

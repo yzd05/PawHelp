@@ -333,9 +333,30 @@
   async function loadReviews() {
     const version = ++listVersion;
     const currentOffset = offset;
-    const result = await api(
-      `/api/review?status=${encodeURIComponent(reviewStatus)}&offset=${currentOffset}&sort=${byId("sort").value}`,
-    );
+    let result;
+    try {
+      result = await api(
+        `/api/review?status=${encodeURIComponent(reviewStatus)}&offset=${currentOffset}&sort=${byId("sort").value}`,
+      );
+    } catch (error) {
+      if (version !== listVersion) return;
+      if (String(error.message || "").includes("隐藏访客提问明细")) {
+        byId("count").textContent = "公开演示环境 · 待审提问隐私保护中";
+        byId("page").textContent = "需访问凭证";
+        byId("prev").disabled = true;
+        byId("next").disabled = true;
+        byId("list").replaceChildren(
+          node(
+            "p",
+            "为保护在线体验访客的对话隐私，公开演示模式默认隐藏真实待审提问原文。项目维护人员可点击左下角「设置访问凭证」输入管理员密钥后查看与审核。",
+            "empty-list",
+          ),
+        );
+        byId("status").textContent = "已启用访客提问隐私保护（输入访问凭证后可解锁审核队列）。";
+        return;
+      }
+      throw error;
+    }
     if (version !== listVersion) return;
     byId("list").replaceChildren(...result.items.map(reviewCard));
     if (!result.items.length) {

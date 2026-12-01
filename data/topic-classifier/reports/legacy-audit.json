@@ -1,0 +1,189 @@
+{
+  "taxonomy_hash": "69f5dd2d224fa8a9ae952e957d635407c0e78b2464b5dab44fd2c8129e8e6c41",
+  "provenance": "unknown; not certified independent holdout",
+  "splits": {
+    "train": {
+      "size": 2594,
+      "label_counts": {
+        "退换货": 241,
+        "物流": 194,
+        "尺码": 207,
+        "发票": 184,
+        "质量问题": 166,
+        "运费": 170,
+        "优惠活动": 220,
+        "价保": 166,
+        "支付": 166,
+        "订单修改": 176,
+        "库存补货": 170,
+        "商品信息": 160,
+        "保修维修": 154,
+        "账号": 156,
+        "会员积分": 162,
+        "评价": 158,
+        "其他": 136
+      },
+      "invalid": [
+        {
+          "index": 73,
+          "reason": "其他 is an exclusive whole-sentence fallback"
+        },
+        {
+          "index": 404,
+          "reason": "其他 is an exclusive whole-sentence fallback"
+        },
+        {
+          "index": 432,
+          "reason": "其他 is an exclusive whole-sentence fallback"
+        },
+        {
+          "index": 441,
+          "reason": "其他 is an exclusive whole-sentence fallback"
+        },
+        {
+          "index": 646,
+          "reason": "其他 is an exclusive whole-sentence fallback"
+        },
+        {
+          "index": 770,
+          "reason": "其他 is an exclusive whole-sentence fallback"
+        },
+        {
+          "index": 794,
+          "reason": "其他 is an exclusive whole-sentence fallback"
+        },
+        {
+          "index": 829,
+          "reason": "其他 is an exclusive whole-sentence fallback"
+        },
+        {
+          "index": 872,
+          "reason": "其他 is an exclusive whole-sentence fallback"
+        },
+        {
+          "index": 881,
+          "reason": "其他 is an exclusive whole-sentence fallback"
+        },
+        {
+          "index": 1012,
+          "reason": "其他 is an exclusive whole-sentence fallback"
+        },
+        {
+          "index": 1353,
+          "reason": "其他 is an exclusive whole-sentence fallback"
+        },
+        {
+          "index": 1684,
+          "reason": "其他 is an exclusive whole-sentence fallback"
+        },
+        {
+          "index": 1712,
+          "reason": "其他 is an exclusive whole-sentence fallback"
+        },
+        {
+          "index": 1721,
+          "reason": "其他 is an exclusive whole-sentence fallback"
+        },
+        {
+          "index": 1926,
+          "reason": "其他 is an exclusive whole-sentence fallback"
+        },
+        {
+          "index": 2050,
+          "reason": "其他 is an exclusive whole-sentence fallback"
+        },
+        {
+          "index": 2074,
+          "reason": "其他 is an exclusive whole-sentence fallback"
+        },
+        {
+          "index": 2109,
+          "reason": "其他 is an exclusive whole-sentence fallback"
+        },
+        {
+          "index": 2152,
+          "reason": "其他 is an exclusive whole-sentence fallback"
+        },
+        {
+          "index": 2161,
+          "reason": "其他 is an exclusive whole-sentence fallback"
+        },
+        {
+          "index": 2292,
+          "reason": "其他 is an exclusive whole-sentence fallback"
+        }
+      ],
+      "taxonomy_hash": "69f5dd2d224fa8a9ae952e957d635407c0e78b2464b5dab44fd2c8129e8e6c41",
+      "sha256": "8f857b43ac8998b964ce60faa90df30b71f66ad67d22ac32a8fa54c38193c26f"
+    },
+    "val": {
+      "size": 161,
+      "label_counts": {
+        "退换货": 14,
+        "物流": 12,
+        "尺码": 11,
+        "发票": 12,
+        "质量问题": 9,
+        "运费": 13,
+        "优惠活动": 12,
+        "价保": 10,
+        "支付": 9,
+        "订单修改": 11,
+        "库存补货": 8,
+        "商品信息": 10,
+        "保修维修": 13,
+        "账号": 11,
+        "会员积分": 12,
+        "评价": 11,
+        "其他": 9
+      },
+      "invalid": [
+        {
+          "index": 79,
+          "reason": "其他 is an exclusive whole-sentence fallback"
+        },
+        {
+          "index": 106,
+          "reason": "其他 is an exclusive whole-sentence fallback"
+        }
+      ],
+      "taxonomy_hash": "69f5dd2d224fa8a9ae952e957d635407c0e78b2464b5dab44fd2c8129e8e6c41",
+      "sha256": "a46a982c0574303dba980d27f434d400bc92dca29149fd9a4a7091dbbba0e156"
+    },
+    "test": {
+      "size": 161,
+      "label_counts": {
+        "退换货": 14,
+        "物流": 12,
+        "尺码": 10,
+        "发票": 11,
+        "质量问题": 9,
+        "运费": 11,
+        "优惠活动": 11,
+        "价保": 9,
+        "支付": 10,
+        "订单修改": 11,
+        "库存补货": 11,
+        "商品信息": 10,
+        "保修维修": 10,
+        "账号": 11,
+        "会员积分": 11,
+        "评价": 9,
+        "其他": 9
+      },
+      "invalid": [
+        {
+          "index": 19,
+          "reason": "其他 is an exclusive whole-sentence fallback"
+        }
+      ],
+      "taxonomy_hash": "69f5dd2d224fa8a9ae952e957d635407c0e78b2464b5dab44fd2c8129e8e6c41",
+      "sha256": "86f8fa8ec884b35d88fe55ad28dc007607424e8a45565672e9bd931dd2ddc80d"
+    }
+  },
+  "overlaps": {
+    "train-val": 0,
+    "train-test": 0,
+    "val-test": 0
+  }
+}

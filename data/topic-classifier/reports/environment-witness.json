@@ -1,0 +1,12 @@
+{
+  "witness": "CUDA_FORWARD_BACKWARD_PASS",
+  "device": "NVIDIA GeForce RTX 4060 Laptop GPU",
+  "loss": 34.71669006347656,
+  "versions": {
+    "torch": "2.14.0+cu130",
+    "transformers": "5.17.0",
+    "accelerate": "1.15.0"
+  },
+  "spec_hash": "7df6f16f",
+  "timestamp": "2026-10-13T11:05:04.843774+00:00"
+}

@@ -1,0 +1,183 @@
+{
+  "input_sha256": "b7e101e14a4dd21f63b4e60b0d02ce12b6392d6785d9d8a1594f8d4094f73478",
+  "taxonomy_hash": "69f5dd2d224fa8a9ae952e957d635407c0e78b2464b5dab44fd2c8129e8e6c41",
+  "seed": 42,
+  "target_ratios": [
+    80,
+    10,
+    10
+  ],
+  "before_augmentation": {
+    "train": {
+      "size": 1376,
+      "label_counts": {
+        "退换货": 140,
+        "物流": 105,
+        "尺码": 97,
+        "发票": 100,
+        "质量问题": 112,
+        "运费": 103,
+        "优惠活动": 123,
+        "价保": 92,
+        "支付": 96,
+        "订单修改": 106,
+        "库存补货": 95,
+        "商品信息": 97,
+        "保修维修": 98,
+        "账号": 92,
+        "会员积分": 99,
+        "评价": 89,
+        "其他": 89
+      },
+      "invalid": [],
+      "taxonomy_hash": "69f5dd2d224fa8a9ae952e957d635407c0e78b2464b5dab44fd2c8129e8e6c41",
+      "sha256": "683b815f76c416c153779eda7a8443a02014d6cfa4c590ec00118e0e9f08e280"
+    },
+    "val": {
+      "size": 166,
+      "label_counts": {
+        "退换货": 18,
+        "物流": 12,
+        "尺码": 9,
+        "发票": 11,
+        "质量问题": 12,
+        "运费": 12,
+        "优惠活动": 16,
+        "价保": 7,
+        "支付": 9,
+        "订单修改": 11,
+        "库存补货": 8,
+        "商品信息": 8,
+        "保修维修": 7,
+        "账号": 6,
+        "会员积分": 10,
+        "评价": 6,
+        "其他": 6
+      },
+      "invalid": [],
+      "taxonomy_hash": "69f5dd2d224fa8a9ae952e957d635407c0e78b2464b5dab44fd2c8129e8e6c41",
+      "sha256": "917a65a63f3bfa936c85ee499efb51d296a857032a2a73e6210805b6e875f98a"
+    },
+    "test": {
+      "size": 167,
+      "label_counts": {
+        "退换货": 18,
+        "物流": 12,
+        "尺码": 10,
+        "发票": 11,
+        "质量问题": 12,
+        "运费": 12,
+        "优惠活动": 15,
+        "价保": 7,
+        "支付": 9,
+        "订单修改": 11,
+        "库存补货": 8,
+        "商品信息": 8,
+        "保修维修": 6,
+        "账号": 7,
+        "会员积分": 10,
+        "评价": 5,
+        "其他": 6
+      },
+      "invalid": [],
+      "taxonomy_hash": "69f5dd2d224fa8a9ae952e957d635407c0e78b2464b5dab44fd2c8129e8e6c41",
+      "sha256": "eca12c5c7bf350f4c9e8ae251f992773c3caf2629dacf32aa718fef6a7305b23"
+    }
+  },
+  "after_augmentation": {
+    "train": {
+      "size": 2750,
+      "label_counts": {
+        "退换货": 280,
+        "物流": 210,
+        "尺码": 194,
+        "发票": 200,
+        "质量问题": 224,
+        "运费": 206,
+        "优惠活动": 246,
+        "价保": 184,
+        "支付": 192,
+        "订单修改": 212,
+        "库存补货": 190,
+        "商品信息": 192,
+        "保修维修": 196,
+        "账号": 184,
+        "会员积分": 198,
+        "评价": 178,
+        "其他": 178
+      },
+      "invalid": [],
+      "taxonomy_hash": "69f5dd2d224fa8a9ae952e957d635407c0e78b2464b5dab44fd2c8129e8e6c41",
+      "sha256": "9c27b0f82e5bd18b285cf2c38c806d2bd24ffa31b6c70c418f48c5374b020c8a"
+    },
+    "val": {
+      "size": 166,
+      "label_counts": {
+        "退换货": 18,
+        "物流": 12,
+        "尺码": 9,
+        "发票": 11,
+        "质量问题": 12,
+        "运费": 12,
+        "优惠活动": 16,
+        "价保": 7,
+        "支付": 9,
+        "订单修改": 11,
+        "库存补货": 8,
+        "商品信息": 8,
+        "保修维修": 7,
+        "账号": 6,
+        "会员积分": 10,
+        "评价": 6,
+        "其他": 6
+      },
+      "invalid": [],
+      "taxonomy_hash": "69f5dd2d224fa8a9ae952e957d635407c0e78b2464b5dab44fd2c8129e8e6c41",
+      "sha256": "917a65a63f3bfa936c85ee499efb51d296a857032a2a73e6210805b6e875f98a"
+    },
+    "test": {
+      "size": 167,
+      "label_counts": {
+        "退换货": 18,
+        "物流": 12,
+        "尺码": 10,
+        "发票": 11,
+        "质量问题": 12,
+        "运费": 12,
+        "优惠活动": 15,
+        "价保": 7,
+        "支付": 9,
+        "订单修改": 11,
+        "库存补货": 8,
+        "商品信息": 8,
+        "保修维修": 6,
+        "账号": 7,
+        "会员积分": 10,
+        "评价": 5,
+        "其他": 6
+      },
+      "invalid": [],
+      "taxonomy_hash": "69f5dd2d224fa8a9ae952e957d635407c0e78b2464b5dab44fd2c8129e8e6c41",
+      "sha256": "eca12c5c7bf350f4c9e8ae251f992773c3caf2629dacf32aa718fef6a7305b23"
+    }
+  },
+  "augmentation": "one local wording variant per training parent only",
+  "overlaps": {
+    "train-val": {
+      "texts": 0,
+      "groups": 0
+    },
+    "train-test": {
+      "texts": 0,
+      "groups": 0
+    },
+    "val-test": {
+      "texts": 0,
+      "groups": 0
+    }
+  },
+  "near_grouping": {
+    "covered_samples": 1709,
+    "note": "conservative lexical near-groups included in split components, not exhaustive semantic deduplication"
+  }
+}
