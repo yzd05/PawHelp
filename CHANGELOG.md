@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.2.1 — 2026-12-02
+
+Live SSE token streaming, 4.38x order-policy TTFT speedup, order-grounded policy evaluation, full-stack Docker Compose profile, and animated showcase documentation.
+
+### Streaming performance & workflow grounding
+
+- Streamed knowledge and order-policy replies token-by-token over SSE (`astream` with buffered `[ACTION:...]` control-tag stripping), added a live client-side elapsed/TTFT/total telemetry badge (`⚡ 首字 / 总耗时`), disabled default hidden reasoning overhead (`MODEL_THINKING_ENABLED=false`), and bypassed single-clause LLM question splitting on order-bound policy turns via `ContextAwareQuestionSplitter` and batched `supports_batch_search` retrieval (order-selection resume median TTFT `17.13s → 3.91s`, `4.38x` faster).
+- Grounded order-bound return, exchange, and after-sales policy turns with prefetched `query_order` fulfillment facts so eligibility answers reflect the buyer's actual order status (delivered, in-transit, or unshipped) rather than generic policy text alone.
+
+### Deployment, consoles & documentation
+
+- Added an opt-in `app` service under `profiles: ["full"]` in `compose.yaml` (`docker compose --profile full up -d --build --wait`) for single-command 5-container full-stack startup (`mysql`, `etcd`, `minio`, `milvus`, `app`) with hosted BGE retrieval defaults (`CONTAINER_RETRIEVAL_BACKEND=api`), internal proxy bypass, and `/health` readiness gating.
+- Hardened public demo privacy and operator console UX: redacted visitor raw prompts on `/review` until admin unlock, wired configurable Langfuse console links and Gemini Flash/Flash-Lite token pricing on `/observability`, committed `RoBERTa-wwm-ext` topic-classifier evaluation artifacts so `/topics` renders out of the box on cloud deploys, and added an end-to-end live verification harness (`.agents/skills/verify-pawhelp`) plus AST/lexer zero-comment enforcement in `scripts/check_sources.py`.
+- Redesigned `README.md` with a custom animated SVG emblem (`docs/images/logo.svg`) and multi-act animated WebP product showcases (`docs/images/hero-showcase.webp`, `docs/images/flywheel-showcase.webp`).
+
 ## 0.2.0 — 2026-12-01
 
 Public cloud deployment, hosted BGE retrieval backend, Gemini 3 compatibility, and console UX polish.

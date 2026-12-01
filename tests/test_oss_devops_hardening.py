@@ -35,7 +35,7 @@ def test_pyproject_and_lockfile_support_macos_and_declare_oss_metadata() -> None
     pyproject = _load_pyproject()
     project = pyproject["project"]
 
-    assert project["version"] == "0.2.0"
+    assert project["version"] == "0.2.1"
     assert project["readme"] == "README.md"
     assert project["license"] == "MIT"
     assert project["urls"]["Repository"] == "https://github.com/yzd05/PawHelp"
@@ -62,7 +62,7 @@ def test_pyproject_and_lockfile_support_macos_and_declare_oss_metadata() -> None
 
     lock = _load_uv_lock()
     pawhelp_packages = [pkg for pkg in lock["package"] if pkg["name"] == "pawhelp"]
-    assert len(pawhelp_packages) == 1 and pawhelp_packages[0]["version"] == "0.2.0"
+    assert len(pawhelp_packages) == 1 and pawhelp_packages[0]["version"] == "0.2.1"
     torch_packages = [pkg for pkg in lock["package"] if pkg["name"] == "torch"]
     assert torch_packages
     wheel_urls = [
@@ -493,7 +493,7 @@ def test_adrs_baseline_snapshots_readme_and_scoring_fingerprint_intact() -> None
         if img_name.endswith((".svg", ".webp")):
             assert f"docs/images/{img_name}" in readme
 
-    assert "[![Release: v0.2.0](https://img.shields.io/badge/release-v0.2.0-blue.svg)](CHANGELOG.md)" in readme
+    assert "[![Release: v0.2.1](https://img.shields.io/badge/release-v0.2.1-blue.svg)](CHANGELOG.md)" in readme
     assert "English Overview" in readme
     assert "docs/images/interrupt-flow.png" in readme
     evals_readme = (ROOT / "evals" / "README.md").read_text(encoding="utf-8")
@@ -502,7 +502,7 @@ def test_adrs_baseline_snapshots_readme_and_scoring_fingerprint_intact() -> None
         assert banned_jargon not in readme
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     release_headings = [line for line in changelog.splitlines() if line.startswith("## ")]
-    assert release_headings == ["## 0.2.0 — 2026-12-01", "## 0.1.0 — 2026-11-17"]
+    assert release_headings == ["## 0.2.1 — 2026-12-02", "## 0.2.0 — 2026-12-01", "## 0.1.0 — 2026-11-17"]
 
     from app.api.evaluation import _read_rag_eval_report
     from app.evaluation.dashboard import calibration_report
