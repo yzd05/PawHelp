@@ -31,6 +31,8 @@ from app.tools.registry import ToolRegistry, UnknownToolError
 
 logger = logging.getLogger(__name__)
 _ACTION_LINE = re.compile(r"\n?\[建议选项:(转人工|建工单)(?:,(转人工|建工单))?\]\s*$")
+_INSUFFICIENT_TAG = re.compile(r"\[证据不足:([^\]]+)\]")
+_INSUFFICIENT_PREFIX = "[证据不足:"
 _VALID_ACTION_TAGS = (
     "[建议选项:转人工]",
     "[建议选项:建工单]",
@@ -62,9 +64,12 @@ class _ActionTagStreamBuffer:
         self._started = False
         self._pending = ""
         self._emitted_parts: list[str] = []
+        self.insufficient_reason: str | None = None
 
     @staticmethod
     def _could_become_action_tag(tail: str) -> bool:
+        if tail.startswith(_INSUFFICIENT_PREFIX) or _INSUFFICIENT_PREFIX.startswith(tail):
+            return True
         core = tail.rstrip()
         if core != tail:
             return core in _VALID_ACTION_TAGS
@@ -79,11 +84,15 @@ class _ActionTagStreamBuffer:
                 return ""
             self._started = True
         self._pending += chunk_text
-        bracket = self._pending.rfind("[")
-        if bracket != -1 and self._could_become_action_tag(self._pending[bracket:]):
-            safe_end = len(self._pending[:bracket].rstrip())
+        insuff_idx = self._pending.find(_INSUFFICIENT_PREFIX)
+        if insuff_idx != -1:
+            safe_end = len(self._pending[:insuff_idx].rstrip())
         else:
-            safe_end = len(self._pending.rstrip())
+            bracket = self._pending.rfind("[")
+            if bracket != -1 and self._could_become_action_tag(self._pending[bracket:]):
+                safe_end = len(self._pending[:bracket].rstrip())
+            else:
+                safe_end = len(self._pending.rstrip())
         if safe_end <= 0:
             return ""
         flushed = self._pending[:safe_end]
@@ -94,6 +103,10 @@ class _ActionTagStreamBuffer:
     def finish(self) -> tuple[str, list[str]]:
         if not self._started:
             return "", []
+        insuff = _INSUFFICIENT_TAG.search(self._pending)
+        if insuff is not None:
+            self.insufficient_reason = insuff.group(1).strip()
+            self._pending = self._pending[: insuff.start()].rstrip()
         match = _ACTION_LINE.search(self._pending)
         if match is not None:
             actions = list(dict.fromkeys(part for part in match.groups() if part))
@@ -215,7 +228,7 @@ class ToolAgentNodes:
         successful = {t["name"] for t in state.get("trace", []) if t.get("status") == "succeeded"}
         required = state.get("required_tools", [])
         missing = [name for name in required if name not in successful]
-        stream_live = not knowledge and not missing
+        stream_live = not missing
         stream_buffer = _ActionTagStreamBuffer()
 
         aggregate = None
@@ -293,22 +306,25 @@ class ToolAgentNodes:
                 answer, actions = _extract_actions(text_from_chunk(aggregate) if aggregate is not None else "")
                 already_streamed = False
 
-            insufficient = re.search(r"\[证据不足:([^\]]+)\]", answer)
-            if knowledge and insufficient:
+            insufficient_reason = stream_buffer.insufficient_reason
+            if insufficient_reason is None:
+                match_insuff = _INSUFFICIENT_TAG.search(answer)
+                if match_insuff is not None:
+                    insufficient_reason = match_insuff.group(1)
+            if knowledge and insufficient_reason:
                 await self.service._record_low_confidence(
                     self.turn,
                     source="self_check",
-                    reason=insufficient.group(1)[:500],
+                    reason=insufficient_reason[:500],
                     retrieved_chunks=state.get("retrieved_chunks"),
                 )
                 answer, sources, actions = _KNOWLEDGE_REFUSAL, [], list(_KNOWLEDGE_REFUSAL_ACTIONS)
-                already_streamed = False
             if recalling:
                 actions = []
             if missing:
                 answer, actions = _FRESH_QUERY_REPLY, ["转人工"]
                 already_streamed = False
-            if knowledge and not citations_are_valid(answer, sources):
+            if knowledge and not insufficient_reason and not citations_are_valid(answer, sources):
                 await self.service._record_low_confidence(
                     self.turn,
                     source="self_check",
@@ -316,7 +332,6 @@ class ToolAgentNodes:
                     retrieved_chunks=state.get("retrieved_chunks"),
                 )
                 answer, sources, actions = _KNOWLEDGE_REFUSAL, [], list(_KNOWLEDGE_REFUSAL_ACTIONS)
-                already_streamed = False
             if state["intent"] == "退款退货" and state.get("refund_available") and sources:
                 actions.append("申请退款")
             final_answer = answer or "请您补充一下具体想咨询的商品、订单或售后问题，我马上为您解答。"

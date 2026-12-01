@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
@@ -62,6 +63,7 @@ from app.tools.catalog import ToolCatalog
 from app.tools.registry import ToolRegistry
 from app.workflow.memory import ConversationMemory
 from app.workflow.nodes import (
+    ContextAwareQuestionSplitter,
     TurnNodes,
     after_agent,
     after_confidence_gate,
@@ -190,7 +192,9 @@ class WorkflowChatService:
             self._knowledge_search,
             self._evidence_gate,
             active_checker,
-            QuestionSplitter(self._fast_model, method=self._settings.structured_output_method),
+            ContextAwareQuestionSplitter(
+                QuestionSplitter(self._fast_model, method=self._settings.structured_output_method)
+            ),
             top_k=self._settings.rerank_top_k,
             bound_text=lambda text: self._memory.bound_text(text, self._settings.evidence_chunk_max_tokens),
         )
@@ -567,6 +571,8 @@ class WorkflowChatService:
     ) -> AsyncIterator[ChatEvent]:
         config = {"configurable": {"thread_id": f"{turn.user_id}:{turn.conversation_id}"}}
         turn_timeout = getattr(self._settings, "workflow_turn_timeout_seconds", 90.0)
+        started_at = time.perf_counter()
+        first_token_ms: int | None = None
         try:
             async with asyncio.timeout(turn_timeout):
                 async for item in graph.astream(
@@ -584,7 +590,17 @@ class WorkflowChatService:
                     durability="sync",
                 ):
                     if isinstance(item, dict) and isinstance(item.get("name"), str):
-                        yield ChatEvent(item["name"], item.get("data", {}))
+                        ev_name = item["name"]
+                        ev_data = dict(item.get("data") or {})
+                        if ev_name == "token" and first_token_ms is None and ev_data.get("content"):
+                            first_token_ms = max(0, round((time.perf_counter() - started_at) * 1000))
+                        elif ev_name == "done":
+                            total_ms = max(0, round((time.perf_counter() - started_at) * 1000))
+                            ev_data["timing_ms"] = {
+                                "ttft_ms": first_token_ms if first_token_ms is not None else total_ms,
+                                "total_ms": total_ms,
+                            }
+                        yield ChatEvent(ev_name, ev_data)
                 snapshot = await graph.aget_state(config)
                 finish_trace(record, snapshot.values)
                 if snapshot.tasks:

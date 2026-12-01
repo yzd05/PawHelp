@@ -512,6 +512,31 @@ body {
   transform: translate(2px, 2px);
 }
 
+.generation-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  padding: 2px 8px;
+  border: 1.5px solid var(--rule);
+  background: var(--surface-subtle);
+  color: var(--muted);
+  font: 600 11.5px/1.45 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.generation-meta[hidden],
+.generation-meta:empty {
+  display: none;
+}
+
+.generation-meta.live {
+  border-color: var(--ink);
+  background: var(--amber-soft);
+  color: var(--text);
+}
+
 .message-feedback {
   display: flex;
   align-items: center;

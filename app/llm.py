@@ -47,6 +47,14 @@ def _default_gemini_reasoning_effort(model_name: str) -> str | None:
     return None
 
 
+def _is_deepseek_thinking_capable(base_url: str, model_name: str) -> bool:
+    lowered_base = base_url.lower()
+    lowered_model = model_name.strip().lower().rsplit("/", 1)[-1]
+    if lowered_model.endswith("reasoner"):
+        return False
+    return "deepseek" in lowered_base or lowered_model.startswith("deepseek-")
+
+
 def _extract_replacement_gemini_model(exc: BaseException, current_model: str) -> str | None:
     text = str(exc)
     if "404" not in text and "no longer available" not in text.lower():
@@ -353,10 +361,19 @@ def create_chat_model(
     streaming: bool = True,
     model_name: str | None = None,
     timeout: float | None = None,
+    thinking_enabled: bool | None = None,
 ) -> ChatOpenAI:
 
     resolved_model = model_name or settings.openai_model
     resolved_base_url = normalize_openai_base_url(str(settings.chat_base_url))
+    active_thinking = (
+        bool(getattr(settings, "model_thinking_enabled", False))
+        if thinking_enabled is None
+        else thinking_enabled
+    )
+    extra_kwargs: dict[str, Any] = {}
+    if not active_thinking and _is_deepseek_thinking_capable(resolved_base_url, resolved_model):
+        extra_kwargs["extra_body"] = {"thinking": {"type": "disabled"}}
     return _CompatibleChatOpenAI(
         model=resolved_model,
         api_key=settings.openai_api_key.get_secret_value(),
@@ -366,6 +383,7 @@ def create_chat_model(
         streaming=streaming,
         stream_usage=streaming,
         max_retries=max_retries,
+        **extra_kwargs,
     )
 
 
@@ -383,4 +401,5 @@ def create_fast_chat_model(
         streaming=False,
         model_name=settings.fast_openai_model or settings.openai_model,
         timeout=fast_timeout,
+        thinking_enabled=False,
     )

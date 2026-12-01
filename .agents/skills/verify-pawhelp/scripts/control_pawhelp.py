@@ -11,6 +11,7 @@ import socket
 import subprocess
 import sys
 import time
+import urllib.parse
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -110,6 +111,60 @@ def state_path_for(run_id: str) -> Path:
     return VERIFY_RUNTIME_ROOT / run_id / "state.json"
 
 
+def rewrite_db_url_port(raw_url: str, new_port: int) -> str:
+    parts = urllib.parse.urlsplit(raw_url)
+    host = parts.hostname or "127.0.0.1"
+    userinfo = ""
+    if parts.username is not None:
+        userinfo = urllib.parse.quote(parts.username, safe="")
+        if parts.password is not None:
+            userinfo += ":" + urllib.parse.quote(parts.password, safe="")
+        userinfo += "@"
+    netloc = f"{userinfo}{host}:{new_port}"
+    return urllib.parse.urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment))
+
+
+def resolve_mysql_env(no_docker: bool) -> tuple[dict[str, str], int | None]:
+    from app.config import get_settings
+
+    get_settings.cache_clear()
+    raw_url = get_settings().database_url.get_secret_value()
+    parsed = urllib.parse.urlsplit(raw_url)
+    if parsed.hostname not in {"127.0.0.1", "localhost"}:
+        return {}, parsed.port
+    configured_port = parsed.port or 3306
+    if port_open(configured_port):
+        return {}, configured_port
+    fallback_port = 13307
+    if not port_open(fallback_port) and not no_docker:
+        env = {**os.environ, "MYSQL_PORT": str(fallback_port)}
+        subprocess.run(["docker", "compose", "up", "-d", "--wait", "mysql"], cwd=ROOT, env=env, check=True)
+    if port_open(fallback_port):
+        rewritten = rewrite_db_url_port(raw_url, fallback_port)
+        os.environ["DATABASE_URL"] = rewritten
+        get_settings.cache_clear()
+        return {"DATABASE_URL": rewritten, "MYSQL_PORT": str(fallback_port)}, fallback_port
+    return {}, configured_port
+
+
+def apply_saved_db_env(run_id: str) -> None:
+    state_file = state_path_for(run_id)
+    if not state_file.is_file():
+        return
+    state = json.loads(state_file.read_text(encoding="utf-8"))
+    saved_port = state.get("mysql_port")
+    if not saved_port:
+        return
+    from app.config import get_settings
+
+    get_settings.cache_clear()
+    raw_url = get_settings().database_url.get_secret_value()
+    parsed = urllib.parse.urlsplit(raw_url)
+    if parsed.hostname in {"127.0.0.1", "localhost"} and parsed.port != int(saved_port):
+        os.environ["DATABASE_URL"] = rewrite_db_url_port(raw_url, int(saved_port))
+        get_settings.cache_clear()
+
+
 def cmd_launch(args: argparse.Namespace) -> None:
     run_dir = VERIFY_RUNTIME_ROOT / args.run_id
     state_file = state_path_for(args.run_id)
@@ -131,7 +186,9 @@ def cmd_launch(args: argparse.Namespace) -> None:
             check=True,
         )
 
-    subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], cwd=ROOT, check=True)
+    db_env, mysql_port = resolve_mysql_env(args.no_docker)
+    cmd_env = {**os.environ, **db_env}
+    subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], cwd=ROOT, env=cmd_env, check=True)
     from app.config import get_settings
     from scripts.start import bootstrap_knowledge
 
@@ -143,6 +200,7 @@ def cmd_launch(args: argparse.Namespace) -> None:
 
     base_env = {
         **os.environ,
+        **db_env,
         **hf_offline_env(),
         "PYTHONUTF8": "1",
         "PYTHONIOENCODING": "utf-8",
@@ -193,6 +251,7 @@ def cmd_launch(args: argparse.Namespace) -> None:
             "port": args.port,
             "logistics_port": args.logistics_port,
             "aftersales_port": args.aftersales_port,
+            "mysql_port": mysql_port,
             "pids": spawned,
             "public_demo_readonly": bool(args.public_demo_readonly),
             "admin_token_configured": bool(args.admin_token),
@@ -251,6 +310,7 @@ async def _db_counts() -> dict[str, int]:
 
 
 def cmd_doctor(args: argparse.Namespace) -> None:
+    apply_saved_db_env(args.run_id)
     state_file = state_path_for(args.run_id)
     if not state_file.is_file():
         raise SystemExit(f"No verification state found for run_id={args.run_id}")
@@ -381,6 +441,7 @@ async def _collect_user_db_proof(user_id: str) -> dict:
 
 
 def cmd_db_proof(args: argparse.Namespace) -> None:
+    apply_saved_db_env(args.run_id)
     proof = asyncio.run(_collect_user_db_proof(args.user_id))
     text = json.dumps(proof, ensure_ascii=False, indent=2)
     if args.out:
@@ -446,6 +507,7 @@ async def _purge_user(user_id: str) -> dict[str, int]:
 
 
 def cmd_cleanup(args: argparse.Namespace) -> None:
+    apply_saved_db_env(args.run_id)
     run_dir = VERIFY_RUNTIME_ROOT / args.run_id
     state_file = state_path_for(args.run_id)
     killed: list[str] = []

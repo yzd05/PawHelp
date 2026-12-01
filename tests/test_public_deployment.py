@@ -493,3 +493,29 @@ def test_order_policy_question_grounds_all_order_states_and_preserves_out_of_sco
 
     q_oos = _order_policy_question("订单 1001 的猫爬架支持预约师傅上门拆旧回收吗？", tag_expired)
     assert q_oos.endswith("猫爬架支持预约师傅上门拆旧回收吗？")
+
+
+def test_deepseek_disables_thinking_by_default_and_allows_opt_in() -> None:
+    from langchain_core.messages import HumanMessage
+    from app.llm import create_chat_model, create_fast_chat_model
+
+    default_settings = Settings(
+        chat_base_url="https://api.deepseek.com",
+        openai_model="deepseek-v4-flash",
+        openai_api_key="test-key",
+        database_url=DATABASE_URL,
+    )
+    chat_payload = create_chat_model(default_settings)._get_request_payload([HumanMessage(content="你好")])
+    assert chat_payload.get("extra_body") == {"thinking": {"type": "disabled"}}
+
+    opt_in_settings = Settings(
+        chat_base_url="https://api.deepseek.com",
+        openai_model="deepseek-v4-flash",
+        openai_api_key="test-key",
+        database_url=DATABASE_URL,
+        model_thinking_enabled=True,
+    )
+    opt_in_payload = create_chat_model(opt_in_settings)._get_request_payload([HumanMessage(content="你好")])
+    assert "extra_body" not in opt_in_payload
+    fast_payload = create_fast_chat_model(opt_in_settings)._get_request_payload([HumanMessage(content="你好")])
+    assert fast_payload.get("extra_body") == {"thinking": {"type": "disabled"}}

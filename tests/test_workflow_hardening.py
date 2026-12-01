@@ -412,8 +412,77 @@ async def test_business_route_char_by_char_streaming_strips_two_option_action_ta
         assert all("[" not in part and "建议选项" not in part for part in char_tokens)
         assert char_events[-1].name == "done"
         assert char_events[-1].data["suggested_actions"] == ["转人工", "建工单"]
+        assert "timing_ms" in char_events[-1].data
     finally:
         await char_service.close()
+
+
+@pytest.mark.asyncio
+async def test_knowledge_route_streams_char_by_char_and_emits_timing_ms(context_sessions) -> None:
+
+    class CharKnowledgeModel(LabelledModel):
+        async def astream(self, messages):
+            self.agent_calls += 1
+            for ch in "签收后 7 天内支持无理由退货 [1]。":
+                yield AIMessageChunk(content=ch)
+
+    cfg = fake_settings(openai_model="deepseek-v4-flash", mcp_enabled=False)
+    kb_service = WorkflowChatService(
+        settings=cfg,
+        model=CharKnowledgeModel("退款退货", decision={"task_kind": "general_information"}),
+        session_factory=context_sessions,
+        order_data=FakeOrderData(),
+        catalog=TestToolCatalog(),
+        knowledge_search=LabelledSearch(True),
+    )
+    try:
+        kb_turn = await kb_service.prepare_turn(ChatRequest(user_id=uuid4(), message="退货规则是什么？"))
+        kb_events = [e async for e in kb_service.stream_turn(kb_turn)]
+        kb_tokens = [e.data["content"] for e in kb_events if e.name == "token"]
+        assert len(kb_tokens) >= 8
+        assert "".join(kb_tokens) == "签收后 7 天内支持无理由退货 [1]。"
+        done_ev = kb_events[-1]
+        assert done_ev.name == "done"
+        assert done_ev.data["timing_ms"]["total_ms"] >= done_ev.data["timing_ms"]["ttft_ms"] >= 0
+    finally:
+        await kb_service.close()
+
+
+@pytest.mark.asyncio
+async def test_order_knowledge_resume_streams_char_by_char_and_emits_timing_ms(context_sessions) -> None:
+
+    class CharOrderKnowledgeModel(LabelledModel):
+        async def astream(self, messages):
+            self.agent_calls += 1
+            for ch in "签收后 7 天内支持无理由退货 [1]。":
+                yield AIMessageChunk(content=ch)
+
+    cfg = fake_settings(openai_model="deepseek-v4-flash", mcp_enabled=False)
+    ok_user = uuid4()
+    ok_service = WorkflowChatService(
+        settings=cfg,
+        model=CharOrderKnowledgeModel("退款退货"),
+        session_factory=context_sessions,
+        order_data=FakeOrderData(),
+        catalog=TestToolCatalog(),
+        knowledge_search=LabelledSearch(True),
+    )
+    try:
+        ok_turn = await ok_service.prepare_turn(ChatRequest(user_id=ok_user, message="帮我退货"))
+        init_events = [e async for e in ok_service.stream_turn(ok_turn)]
+        sel_ev = next(e for e in init_events if e.name == "order_selection")
+        resumed = [
+            e async for e in ok_service.resume_order(
+                str(ok_user), ok_turn.conversation_id, "1001", int(sel_ev.data["message_id"])
+            )
+        ]
+        resumed_tokens = [e.data["content"] for e in resumed if e.name == "token"]
+        assert len(resumed_tokens) >= 8
+        assert "".join(resumed_tokens) == "签收后 7 天内支持无理由退货 [1]。"
+        assert resumed[-1].name == "done"
+        assert "timing_ms" in resumed[-1].data
+    finally:
+        await ok_service.close()
 
 
 @pytest.mark.asyncio
@@ -471,9 +540,8 @@ async def test_lazy_tool_snapshot_and_mcp_ttl_backoff_and_policy_cache(tmp_path,
     discover_calls = {"logistics": 0, "aftersales": 0}
     fail_aftersales = True
 
-    @tool
+    @tool(description="Probe runtime isolation.")
     async def mcp_probe() -> str:
-        """Probe runtime isolation."""
         from app.tools.catalog import _active_runtime
 
         rt = _active_runtime.get()

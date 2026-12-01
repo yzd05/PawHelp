@@ -242,6 +242,15 @@
     traces.className = "tool-traces";
     bubble.appendChild(traces);
 
+    let timing = null;
+    if (role === "assistant") {
+      timing = document.createElement("div");
+      timing.className = "generation-meta";
+      timing.hidden = true;
+      timing.setAttribute("aria-live", "off");
+      bubble.appendChild(timing);
+    }
+
     const feedback = document.createElement("div");
     feedback.className = "message-feedback";
     bubble.appendChild(feedback);
@@ -253,7 +262,7 @@
     row.appendChild(bubble);
     messages.appendChild(row);
     scrollToLatest();
-    return { row, bubble, copy, traces, feedback, actions, badges: new Map() };
+    return { row, bubble, copy, traces, timing, feedback, actions, badges: new Map() };
   }
 
   function readFeedback() {
@@ -1142,47 +1151,123 @@
     }
   }
 
+  function createGenerationTimer(assistant) {
+    if (!assistant?.timing) return null;
+    const startedAt = performance.now();
+    let firstTokenAt = null;
+    let stageLabel = "正在思考与检索";
+    let settled = false;
+    const formatSec = (ms) => `${Math.max(0.1, ms / 1000).toFixed(1)}s`;
+    const renderLive = () => {
+      if (settled) return;
+      const now = performance.now();
+      assistant.timing.hidden = false;
+      assistant.timing.classList.add("live");
+      if (firstTokenAt === null) {
+        assistant.timing.textContent = `⏱ ${stageLabel} · ${formatSec(now - startedAt)}`;
+      } else {
+        assistant.timing.textContent = `⚡ 首字 ${formatSec(firstTokenAt - startedAt)} · 逐字生成中 ${formatSec(now - startedAt)}`;
+      }
+    };
+    renderLive();
+    const timerId = window.setInterval(renderLive, 100);
+    return {
+      onToolStatus() {
+        if (!settled && firstTokenAt === null) {
+          stageLabel = "正在核对订单与规则";
+          renderLive();
+        }
+      },
+      onToken() {
+        if (!settled && firstTokenAt === null) {
+          firstTokenAt = performance.now();
+          agentStatus.textContent = "正在逐字生成回复…";
+          renderLive();
+        }
+      },
+      finish(serverTiming) {
+        if (settled) return;
+        settled = true;
+        window.clearInterval(timerId);
+        const clientTotal = performance.now() - startedAt;
+        const totalMs = Number.isFinite(serverTiming?.total_ms)
+          ? Math.max(clientTotal, serverTiming.total_ms)
+          : clientTotal;
+        const ttftMs = firstTokenAt !== null
+          ? firstTokenAt - startedAt
+          : (Number.isFinite(serverTiming?.ttft_ms) ? serverTiming.ttft_ms : totalMs);
+        assistant.timing.hidden = false;
+        assistant.timing.classList.remove("live");
+        if (totalMs - ttftMs >= 120) {
+          assistant.timing.textContent = `⚡ 首字 ${formatSec(ttftMs)} · 总耗时 ${formatSec(totalMs)}`;
+        } else {
+          assistant.timing.textContent = `⚡ 响应耗时 ${formatSec(totalMs)}`;
+        }
+      },
+      cancel() {
+        if (settled) return;
+        settled = true;
+        window.clearInterval(timerId);
+        assistant.timing.hidden = true;
+        assistant.timing.classList.remove("live");
+        assistant.timing.textContent = "";
+      },
+    };
+  }
+
   async function consumeChatResponse(response, assistant, operation) {
     let assistantText = "";
     let completed = false;
-    await readEventStream(response, (event, data) => {
-      if (!isCurrentOperation(operation)) return;
-      if (event === "conversation" && Number.isSafeInteger(data.conversation_id) && data.conversation_id > 0) {
-        const changed = conversationId !== data.conversation_id;
-        conversationId = data.conversation_id;
-        if (changed) contextStatus.refresh();
-        localStorage.setItem(CONVERSATION_ID_KEY, String(conversationId));
-        refreshConversationList();
-      } else if (event === "tool_status") {
-        upsertToolBadge(
-          assistant,
-          data.call_id,
-          data.label,
-          data.status,
-          data.name || "",
-        );
-      } else if (event === "token") {
-        assistantText += data.content ?? "";
-        renderStreamingText(assistant, assistantText);
-      } else if (event === "order_selection") {
-        renderOrderSelection(assistant, data);
-        completed = true;
-      } else if (event === "ticket_confirmation") {
-        renderTicketConfirmation(assistant, data);
-        completed = true;
-      } else if (event === "done") {
-        assistantText = data.content ?? assistantText;
-        renderFinalAnswer(assistant, assistantText, data.sources, data.message_id);
-        applyToolTrace(assistant, data.tool_trace);
-        renderSuggestedActions(assistant, data.suggested_actions, data.message_id, data.related_order_id);
-        completed = true;
-        contextStatus.refresh();
-        refreshConversationTitle();
-      } else if (event === "error") {
-        throw new PublicFacingError(data.message || "客服小喵刚刚忙线了，请稍后再试一下。");
-      }
-    });
-    if (!completed) throw new PublicFacingError("消息传输中断，请重新发送试试。");
+    const genTimer = createGenerationTimer(assistant);
+    try {
+      await readEventStream(response, (event, data) => {
+        if (!isCurrentOperation(operation)) return;
+        if (event === "conversation" && Number.isSafeInteger(data.conversation_id) && data.conversation_id > 0) {
+          const changed = conversationId !== data.conversation_id;
+          conversationId = data.conversation_id;
+          if (changed) contextStatus.refresh();
+          localStorage.setItem(CONVERSATION_ID_KEY, String(conversationId));
+          refreshConversationList();
+        } else if (event === "tool_status") {
+          genTimer?.onToolStatus();
+          upsertToolBadge(
+            assistant,
+            data.call_id,
+            data.label,
+            data.status,
+            data.name || "",
+          );
+        } else if (event === "token") {
+          if (data.content) genTimer?.onToken();
+          assistantText += data.content ?? "";
+          renderStreamingText(assistant, assistantText);
+        } else if (event === "order_selection") {
+          genTimer?.cancel();
+          renderOrderSelection(assistant, data);
+          completed = true;
+        } else if (event === "ticket_confirmation") {
+          genTimer?.cancel();
+          renderTicketConfirmation(assistant, data);
+          completed = true;
+        } else if (event === "done") {
+          assistantText = data.content ?? assistantText;
+          renderFinalAnswer(assistant, assistantText, data.sources, data.message_id);
+          applyToolTrace(assistant, data.tool_trace);
+          renderSuggestedActions(assistant, data.suggested_actions, data.message_id, data.related_order_id);
+          genTimer?.finish(data.timing_ms);
+          completed = true;
+          contextStatus.refresh();
+          refreshConversationTitle();
+        } else if (event === "error") {
+          genTimer?.cancel();
+          throw new PublicFacingError(data.message || "客服小喵刚刚忙线了，请稍后再试一下。");
+        }
+      });
+      if (!completed) throw new PublicFacingError("消息传输中断，请重新发送试试。");
+    } catch (error) {
+      genTimer?.cancel();
+      throw error;
+    }
   }
 
   async function resumeSelectedOrder(orderId, messageId, choices) {

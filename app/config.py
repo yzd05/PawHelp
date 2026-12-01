@@ -32,6 +32,7 @@ class Settings(BaseSettings):
     shop_name: str = "本店"
     model_timeout_seconds: PositiveInt = 60
     fast_model_timeout_seconds: float = Field(default=15.0, gt=0)
+    model_thinking_enabled: bool = False
     workflow_turn_timeout_seconds: float = Field(default=90.0, gt=0)
     db_pool_size: int = Field(default=10, ge=1)
     db_max_overflow: int = Field(default=20, ge=0)

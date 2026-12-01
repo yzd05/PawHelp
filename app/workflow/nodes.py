@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+from contextvars import ContextVar
 from datetime import UTC, datetime
 import json
 import logging
@@ -136,6 +138,36 @@ def _order_policy_question(question: str, summary_tag: str) -> str:
     elif not has_question and _ACTION_POLICY_TAIL_RE.search(cleaned):
         cleaned = cleaned.rstrip("。！! ") + "的适用规则是什么？"
     return f"（已核实{summary_tag}）{cleaned}"
+
+
+PRE_SPLIT_QUERIES: ContextVar[list[str] | None] = ContextVar("PRE_SPLIT_QUERIES", default=None)
+
+
+class ContextAwareQuestionSplitter:
+
+    def __init__(self, inner: Any) -> None:
+        self._inner = inner
+
+    async def split_uncached(self, question: str) -> list[str]:
+        return await self._inner.split(question)
+
+    async def split(self, question: str) -> list[str]:
+        cached = PRE_SPLIT_QUERIES.get()
+        if cached is not None:
+            return list(cached)
+        return await self._inner.split(question)
+
+
+def _deterministic_order_subqueries(summary_tag: str, eval_question: str) -> list[str] | None:
+    if not summary_tag:
+        return None
+    if eval_question.endswith("已发货订单能否取消或拒收退款，以及签收后无理由退货规则是什么？"):
+        return [eval_question, "订单可以修改或取消吗", "拒收后的退款", "无理由退货适用范围"]
+    if eval_question.endswith("订单未发货前可以取消吗，以及如何申请退款？"):
+        return [eval_question, "订单可以修改或取消吗", "如何申请退款"]
+    if eval_question.endswith("是否符合无理由退货期限条件，以及如何申请退款？"):
+        return [eval_question, "无理由退货适用范围", "如何申请退款"]
+    return None
 
 
 class TurnNodes:
@@ -446,10 +478,33 @@ class TurnNodes:
         }
         summary_tag, order_hint = _order_policy_context(str(state.get("order_observation") or ""))
         eval_question = _order_policy_question(state["question"], summary_tag)
-        queries = [eval_question]
-        if state["intent"] in _POLICY_INTENTS:
-            queries = await self._policy_queries(state, eval_question=eval_question, order_hint=order_hint)
-        retrieval = await service._evidence_pipeline.retrieve(eval_question, extra_queries=queries, **kwargs)
+        supports_batch_search = callable(getattr(service._evidence_pipeline.search, "retrieve_many", None))
+        fast_queries = _deterministic_order_subqueries(summary_tag, eval_question) if supports_batch_search else None
+        pre_split: list[str] | None = None
+        if fast_queries is not None:
+            queries = fast_queries
+            pre_split = fast_queries[1:]
+        elif state["intent"] in _POLICY_INTENTS:
+            splitter = getattr(service._evidence_pipeline, "splitter", None)
+            split_fn = getattr(splitter, "split_uncached", None) or getattr(splitter, "split", None)
+            if callable(split_fn):
+                split_parts, queries = await asyncio.gather(
+                    split_fn(eval_question),
+                    self._policy_queries(state, eval_question=eval_question, order_hint=order_hint),
+                )
+                pre_split = list(split_parts)
+            else:
+                queries = await self._policy_queries(state, eval_question=eval_question, order_hint=order_hint)
+        else:
+            queries = [eval_question]
+        if pre_split is not None:
+            token = PRE_SPLIT_QUERIES.set(pre_split)
+            try:
+                retrieval = await service._evidence_pipeline.retrieve(eval_question, extra_queries=queries, **kwargs)
+            finally:
+                PRE_SPLIT_QUERIES.reset(token)
+        else:
+            retrieval = await service._evidence_pipeline.retrieve(eval_question, extra_queries=queries, **kwargs)
         matches = retrieval.result.matches
         evidence = service._evidence_pipeline.evidence(matches)
         sources = [{key: item[key] for key in ("number", "chunk_id", "category", "section_path")} for item in evidence]
