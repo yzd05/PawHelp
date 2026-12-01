@@ -141,6 +141,20 @@ def test_gemini_request_payload_strips_unsupported_schema_keys_and_disables_flas
         ]
     )
     assert history_payload["messages"][2]["name"] == "query_order"
+    assert history_payload["messages"][1]["tool_calls"][0]["extra_content"] == {
+        "google": {"thought_signature": "skip_thought_signature_validator"}
+    }
+
+    gemini3_settings = Settings(
+        chat_base_url="https://generativelanguage.googleapis.com/v1beta/openai",
+        openai_model="gemini-3.8-flash",
+        openai_api_key="test-key",
+        database_url=DATABASE_URL,
+    )
+    gemini3_model = create_fast_chat_model(gemini3_settings)
+    gemini3_payload = gemini3_model._get_request_payload([HumanMessage(content="hi")])
+    assert gemini3_payload["reasoning_effort"] == "low"
+    assert gemini3_payload["max_completion_tokens"] == 4096
 
     title_runnable = model.with_structured_output(TitleResult, method="json_mode")
     title_bound = title_runnable.first
@@ -148,6 +162,62 @@ def test_gemini_request_payload_strips_unsupported_schema_keys_and_disables_flas
         [HumanMessage(content="test")], **title_bound.kwargs
     )
     assert "title" in title_payload["tools"][0]["function"]["parameters"]["properties"]
+
+
+@pytest.mark.asyncio
+async def test_retired_gemini_25_flash_auto_upgrades_to_recommended_model() -> None:
+    import json
+    import httpx
+    from langchain_core.messages import HumanMessage
+    from app.llm import _CompatibleChatOpenAI
+
+    seen_models: list[str] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content.decode("utf-8"))
+        seen_models.append(body["model"])
+        if body["model"] == "gemini-2.5-flash":
+            return httpx.Response(
+                404,
+                json={
+                    "error": {
+                        "code": 404,
+                        "message": (
+                            "This model models/gemini-2.5-flash is no longer available to new users. "
+                            "Please update your code to use models/gemini-3.8-flash for the latest features."
+                        ),
+                    }
+                },
+            )
+        return httpx.Response(
+            200,
+            json={
+                "id": "chatcmpl-1",
+                "object": "chat.completion",
+                "created": 1,
+                "model": body["model"],
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": {"role": "assistant", "content": "已自动升级模型"},
+                        "finish_reason": "stop",
+                    }
+                ],
+            },
+        )
+
+    client_model = _CompatibleChatOpenAI(
+        model="gemini-2.5-flash",
+        api_key="test-key",
+        base_url="https://generativelanguage.googleapis.com/v1beta/openai",
+        streaming=False,
+        max_retries=0,
+        http_async_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+    )
+    reply = await client_model.ainvoke([HumanMessage(content="你好")])
+    assert reply.content == "已自动升级模型"
+    assert seen_models == ["gemini-2.5-flash", "gemini-3.8-flash"]
+    assert client_model.model_name == "gemini-3.8-flash"
 
 
 

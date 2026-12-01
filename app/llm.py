@@ -1,6 +1,7 @@
 """LangChain model construction with Google AI Studio OpenAI-endpoint compatibility."""
 
 import logging
+import re
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -9,6 +10,8 @@ from langchain_openai import ChatOpenAI
 from app.config import Settings
 
 _uvicorn_logger = logging.getLogger("uvicorn.error")
+_RETIRED_GEMINI_MODEL_RE = re.compile(r"use models/(gemini-[a-z0-9.\-]+)", re.IGNORECASE)
+_THOUGHT_SIGNATURE_BYPASS = {"google": {"thought_signature": "skip_thought_signature_validator"}}
 
 
 def normalize_openai_base_url(raw_url: str) -> str:
@@ -31,9 +34,26 @@ def _is_gemini_endpoint(base_url: str, model_name: str) -> bool:
     )
 
 
-def _supports_gemini_disable_thinking(model_name: str) -> bool:
+def _default_gemini_reasoning_effort(model_name: str) -> str | None:
     lowered = model_name.strip().lower().rsplit("/", 1)[-1]
-    return lowered.startswith("gemini-2.5-flash")
+    if lowered.startswith("gemini-2.5-flash"):
+        return "none"
+    if lowered.startswith(("gemini-3", "gemini-4")):
+        return "low"
+    return None
+
+
+def _extract_replacement_gemini_model(exc: BaseException, current_model: str) -> str | None:
+    text = str(exc)
+    if "404" not in text and "no longer available" not in text.lower():
+        return None
+    match = _RETIRED_GEMINI_MODEL_RE.search(text)
+    if not match:
+        return None
+    replacement = match.group(1)
+    if replacement.lower() == current_model.strip().lower().rsplit("/", 1)[-1]:
+        return None
+    return replacement
 
 
 _ALLOWED_GEMINI_SCHEMA_KEYS = frozenset(
@@ -150,10 +170,12 @@ class _CompatibleChatOpenAI(ChatOpenAI):
             return payload
 
         payload.pop("parallel_tool_calls", None)
-        if _supports_gemini_disable_thinking(model_name):
-            payload.setdefault("reasoning_effort", "none")
-        elif (
-            isinstance(payload.get("max_completion_tokens"), int)
+        effort = _default_gemini_reasoning_effort(model_name)
+        if effort is not None:
+            payload.setdefault("reasoning_effort", effort)
+        if (
+            effort != "none"
+            and isinstance(payload.get("max_completion_tokens"), int)
             and payload["max_completion_tokens"] < 4096
         ):
             payload["max_completion_tokens"] = 4096
@@ -184,9 +206,11 @@ class _CompatibleChatOpenAI(ChatOpenAI):
                 if not isinstance(msg, dict):
                     continue
                 for call in msg.get("tool_calls") or []:
+                    if not isinstance(call, dict):
+                        continue
+                    call.setdefault("extra_content", _THOUGHT_SIGNATURE_BYPASS)
                     if (
-                        isinstance(call, dict)
-                        and call.get("id")
+                        call.get("id")
                         and isinstance(call.get("function"), dict)
                         and call["function"].get("name")
                     ):
@@ -201,6 +225,15 @@ class _CompatibleChatOpenAI(ChatOpenAI):
         try:
             return await super()._agenerate(*args, **kwargs)
         except Exception as exc:
+            replacement = _extract_replacement_gemini_model(exc, str(self.model_name or ""))
+            if replacement:
+                _uvicorn_logger.warning(
+                    "Upgrading retired Gemini model %s -> %s and retrying",
+                    self.model_name,
+                    replacement,
+                )
+                self.model_name = replacement
+                return await super()._agenerate(*args, **kwargs)
             _uvicorn_logger.warning(
                 "LLM call failed (%s, model=%s): %s",
                 type(exc).__name__,
@@ -210,17 +243,34 @@ class _CompatibleChatOpenAI(ChatOpenAI):
             raise
 
     async def _astream(self, *args: Any, **kwargs: Any) -> Any:
-        try:
-            async for chunk in super()._astream(*args, **kwargs):
-                yield chunk
-        except Exception as exc:
-            _uvicorn_logger.warning(
-                "LLM stream failed (%s, model=%s): %s",
-                type(exc).__name__,
-                self.model_name,
-                str(exc)[:300],
-            )
-            raise
+        upgraded = False
+        while True:
+            try:
+                async for chunk in super()._astream(*args, **kwargs):
+                    yield chunk
+                return
+            except Exception as exc:
+                replacement = (
+                    None
+                    if upgraded
+                    else _extract_replacement_gemini_model(exc, str(self.model_name or ""))
+                )
+                if replacement:
+                    upgraded = True
+                    _uvicorn_logger.warning(
+                        "Upgrading retired Gemini model %s -> %s and retrying stream",
+                        self.model_name,
+                        replacement,
+                    )
+                    self.model_name = replacement
+                    continue
+                _uvicorn_logger.warning(
+                    "LLM stream failed (%s, model=%s): %s",
+                    type(exc).__name__,
+                    self.model_name,
+                    str(exc)[:300],
+                )
+                raise
 
 
 def create_chat_model(

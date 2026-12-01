@@ -98,7 +98,7 @@ node scripts/check_frontend.cjs
 
 对外开放完整版服务时，在 `.env` 或部署平台的 Secrets 中设置以下配置。密钥只放在这两处，不要提交到仓库。
 
-- **大模型**：`CHAT_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai`、`OPENAI_MODEL=gemini-2.5-flash`、`OPENAI_API_KEY=<Google AI Studio Key>`。检测到 Gemini 接口时，结构化输出会自动改用 `function_calling`。国内网络在本机调试时需配置 `HTTPS_PROXY`。
+- **大模型**：`CHAT_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai`、`OPENAI_MODEL=gemini-3.8-flash`、`OPENAI_API_KEY=<Google AI Studio Key>`。检测到 Gemini 接口时，结构化输出会自动改用 `function_calling`。国内网络在本机调试时需配置 `HTTPS_PROXY`。
 - **无 GPU 环境的检索模型托管（推荐）**：设置 `RETRIEVAL_BACKEND=api`、`RETRIEVAL_API_BASE_URL=https://api.siliconflow.cn/v1`（海外机房可用 `https://api.siliconflow.com/v1`，需与密钥所属站点一致）及 `RETRIEVAL_API_KEY`。启用后自动加载独立校准文件 `config/evidence-calibration.api.json`（阈值 `0.221`），`Dockerfile` 默认按该轻量模式构建，无需安装 PyTorch 与 3.3 GB 本地权重。
 - **云端数据库**：支持直接粘贴 TiDB Cloud Serverless 连接串（代码会自动将 `mysql://` 升级为 `mysql+asyncmy://`，并为 `.tidbcloud.com` 自动开启 `certifi` TLS 证书校验）；Zilliz Cloud 托管 Milvus 同时设置 `MILVUS_URI` 与 `MILVUS_TOKEN`。
 - **证据核验**：`EVIDENCE_JUDGE=jev` 与 `TYPESAFE_API_KEY`。Jev 超时、报错或校准不匹配时自动交回大模型判断。访客的问题会发送给 TypeSafe。
