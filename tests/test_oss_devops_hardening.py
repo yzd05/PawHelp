@@ -58,6 +58,7 @@ def test_compliance_security_git_compose_ci_and_docs_contracts() -> None:
         ("compose.yaml", ("--default-time-zone=+00:00", 'profiles: ["full"]', "mysql:3306", "http://milvus:19530", "${CONTAINER_RETRIEVAL_BACKEND:-api}", "http://127.0.0.1:8000/health"), ()),
         ("compose.langfuse.yaml", ("quay.io/minio/minio:RELEASE.", "docker.langfuse.com/langfuse/langfuse:4.", "docker.langfuse.com/langfuse/langfuse-worker:4."), ("cgr.dev/chainguard/minio", "docker.langfuse.com/langfuse/langfuse:4\n", "docker.langfuse.com/langfuse/langfuse-worker:4\n")),
         (".github/workflows/source-checks.yml", ("concurrency:", "cancel-in-progress: true", "image: mysql:8.4", "+00:00", "health-cmd", "uv run --locked alembic upgrade head", "DATABASE_URL:", "TEST_DATABASE_URL:", "uv run --locked pytest"), ()),
+        (".github/workflows/keep-alive.yml", ('cron: "*/15 * * * *"', "workflow_dispatch:", "permissions: {}", "--max-time 150", "https://pawhelp-6iv3.onrender.com/health"), ()),
         ("AGENTS.md", ("CONTRIBUTING.md", ".scratch/"), ()),
         ("README.md", ("docker compose up -d --wait", "docker compose --profile full up -d --build --wait", "--bootstrap", "HF_ENDPOINT", "UV_INDEX_URL"), ("scripts.seed_db",)),
         ("docs/operations.md", ("docker compose up -d --wait", "docker compose --profile full up -d --build --wait"), ("scripts.seed_db",)),

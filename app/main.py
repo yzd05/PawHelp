@@ -7,7 +7,7 @@ from pathlib import Path
 import threading
 import time
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Response
 from fastapi.staticfiles import StaticFiles
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -235,6 +235,10 @@ def create_app(
         if not warmup.done():
             return {"status": "ok", "knowledge_models": "loading"}
         return {"status": "ok", "knowledge_models": "failed" if warmup.cancelled() or warmup.exception() is not None else "ready"}
+
+    @application.head("/health", include_in_schema=False)
+    async def health_head() -> Response:
+        return Response(status_code=200)
 
     return application
 

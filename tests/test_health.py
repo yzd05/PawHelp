@@ -33,6 +33,8 @@ def test_health_engine_ownership_and_lazy_startup(monkeypatch, tmp_path: Path) -
     bindings = model.structured_bindings
     with TestClient(app) as client:
         assert client.get("/health").json() == {"status": "ok"} and _context_file_handlers() == []
+        head_resp = client.head("/health")
+        assert head_resp.status_code == 200 and head_resp.content == b""
     assert model.structured_bindings == bindings and model.calls == 0 and sessions.calls == 0
 
     engine = DisposableEngine()

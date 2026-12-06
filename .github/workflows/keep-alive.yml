@@ -1,0 +1,32 @@
+name: Keep-Alive Render
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: keep-alive-render
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  keep-alive:
+    if: github.repository == 'yzd05/PawHelp' || vars.RENDER_HEALTH_URL != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    steps:
+      - name: Ping and wake Render health endpoint
+        env:
+          HEALTH_URL: ${{ vars.RENDER_HEALTH_URL || 'https://pawhelp-6iv3.onrender.com/health' }}
+        run: |
+          curl --fail --silent --show-error \
+            --connect-timeout 30 \
+            --max-time 150 \
+            --retry 2 \
+            --retry-delay 10 \
+            --retry-all-errors \
+            --output /dev/null \
+            --write-out "HTTP %{http_code} total=%{time_total}s url=%{url_effective}\n" \
+            "$HEALTH_URL"
