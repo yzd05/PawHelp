@@ -11,9 +11,9 @@ services:
       - key: PYTHON_VERSION
         value: "3.12.8"
       - key: CHAT_BASE_URL
-        value: https://generativelanguage.googleapis.com/v1beta/openai
+        value: https://api.deepseek.com/v1
       - key: OPENAI_MODEL
-        value: gemini-3.8-flash
+        value: deepseek-v4-flash
       - key: RETRIEVAL_BACKEND
         value: api
       - key: RETRIEVAL_API_BASE_URL

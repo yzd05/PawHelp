@@ -1,4 +1,3 @@
-/* Run through agent-browser eval --stdin on the real chat page. */
 (async () => {
   const checks = [];
   function check(name, condition) {
@@ -7,6 +6,8 @@
   }
   const history = await (await fetch('/v1/conversations/42/messages')).json();
   renderHistory(history);
+  const fb = document.querySelector('.message-row.assistant .message-feedback');
+  check('feedback omits null text before voting', fb.querySelectorAll('.feedback-button').length === 2 && !fb.textContent.includes('null'));
   const copy = document.querySelector('.message-row.assistant .message-copy');
   check('bold and heading in restored history', copy.querySelector('strong').textContent === '订单 1001' && copy.querySelector('h2'));
   check('list, table, blockquote, inline and fenced code', copy.querySelector('ol li') && copy.querySelector('.markdown-table table') && copy.querySelector('blockquote') && copy.querySelector('pre code') && copy.querySelector('code'));

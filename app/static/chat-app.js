@@ -126,7 +126,7 @@
             }
           },
         }, label)),
-      current ? el("span.feedback-label", current === "down" ? "已记录您的反馈，我们会尽快跟进完善" : "感谢您的认可") : null);
+      ...(current ? [el("span.feedback-label", current === "down" ? "已记录您的反馈，我们会尽快跟进完善" : "感谢您的认可")] : []));
   }
 
   function closeSourceModal() {

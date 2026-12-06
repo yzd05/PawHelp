@@ -101,7 +101,7 @@ async function main() {
     if (!await waitFor(() => cdp.evalOrThrow("document.readyState === 'complete' && window.__pawhelpChatReady === true && typeof renderHistory === 'function'"), 10000, 50)) throw new Error(`Timed out waiting for chat-app.js initialization: ${await cdp.evalOrThrow("JSON.stringify({ href: location.href, readyState: document.readyState, warning: document.querySelector('.init-warning')?.textContent, viol: window.__cspViolations })")}; errors=${JSON.stringify(cdp.runtimeErrors)}`);
     const evalFile = (f) => cdp.evalOrThrow(fs.readFileSync(path.join(BROWSER_DIR, f), "utf8"));
     const staticRes = await evalFile("markdown_assertions.js"), streamRes = await evalFile("markdown_stream_assertions.js"), violations = await cdp.evalOrThrow("window.__cspViolations");
-    assert(staticRes && staticRes.passed === 14, `Unexpected markdown_assertions.js result: ${JSON.stringify(staticRes)}`);
+    assert(staticRes && staticRes.passed === 15, `Unexpected markdown_assertions.js result: ${JSON.stringify(staticRes)}`);
     assert(streamRes && Array.isArray(streamRes.passed) && streamRes.passed.length === 3, `Unexpected markdown_stream_assertions.js result: ${JSON.stringify(streamRes)}`);
     assert(Array.isArray(violations) && violations.length === 0, `CSP violations recorded during browser checks: ${JSON.stringify(violations)}`);
     console.log(`Browser Markdown/XSS/CSP checks: ${staticRes.passed + streamRes.passed.length} assertions passed (${staticRes.passed} static + ${streamRes.passed.length} stream), 0 CSP violations.`);
