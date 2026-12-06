@@ -9,7 +9,7 @@ STATIC_ROOT = Path(__file__).resolve().parents[1] / "app" / "static"
 
 def test_pages_navigation_zero_inline_assets_and_strict_csp() -> None:
     app = create_app(settings=no_admin_settings(), model=FakeChatModel())
-    assert app.version == "0.2.2" and CHAT_PAGE_PATH == STATIC_ROOT / "index.html"
+    assert app.version == "0.3.0" and CHAT_PAGE_PATH == STATIC_ROOT / "index.html"
     for name in ("index", "kb", "rag-eval", "review", "observability", "topics"):
         html = (STATIC_ROOT / f"{name}.html").read_text(encoding="utf-8")
         assert "<style" not in html and "data-app-navigation" in html and '/static/navigation.js" defer' in html and "/static/navigation.css" in html
@@ -40,4 +40,4 @@ def test_pages_navigation_zero_inline_assets_and_strict_csp() -> None:
             assert doc.status_code == 200 and "content-security-policy" not in doc.headers
             assert (doc.headers["x-content-type-options"], doc.headers["x-frame-options"], doc.headers["referrer-policy"]) == ("nosniff", "DENY", "same-origin")
             if doc_path == "/openapi.json":
-                assert doc.json()["info"]["version"] == "0.2.2"
+                assert doc.json()["info"]["version"] == "0.3.0"

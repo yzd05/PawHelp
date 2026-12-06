@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_pyproject_lockfile_and_env_example() -> None:
     pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     project = pyproject["project"]
-    assert (project["version"], project["readme"], project["license"]) == ("0.2.2", "README.md", "MIT")
+    assert (project["version"], project["readme"], project["license"]) == ("0.3.0", "README.md", "MIT")
     assert project["urls"]["Repository"] == "https://github.com/yzd05/PawHelp" and project["urls"]["Issues"].startswith("https://github.com/yzd05/PawHelp") and project["urls"]["Changelog"].startswith("https://github.com/yzd05/PawHelp")
     assert project["scripts"]["pawhelp-start"] == "scripts.start:main" and "scripts*" in pyproject["tool"]["setuptools"]["packages"]["find"]["include"]
     dep_names = {e.split(">=")[0].split("==")[0].split("[")[0].strip().lower() for e in project["dependencies"]}
@@ -34,7 +34,7 @@ def test_pyproject_lockfile_and_env_example() -> None:
     torch_sources = pyproject["tool"]["uv"]["sources"]["torch"]
     assert len(torch_sources) == 1 and torch_sources[0]["index"] == "pytorch-cu130" and "win32" in torch_sources[0]["marker"] and "linux" in torch_sources[0]["marker"] and "darwin" not in torch_sources[0]["marker"]
     lock = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
-    assert [p["version"] for p in lock["package"] if p["name"] == "pawhelp"] == ["0.2.2"]
+    assert [p["version"] for p in lock["package"] if p["name"] == "pawhelp"] == ["0.3.0"]
     wheel_urls = [w["url"] for p in lock["package"] if p["name"] == "torch" for w in p.get("wheels", [])]
     assert any("macosx" in u for u in wheel_urls) and any("cu130" in u for u in wheel_urls)
 
@@ -158,9 +158,9 @@ def test_adrs_baseline_snapshots_readme_and_scoring_fingerprint_intact() -> None
         p = ROOT / "docs" / "images" / img
         assert p.is_file() and p.stat().st_size > (1_000 if img.endswith(".svg") else 10_000) and (not img.endswith((".svg", ".webp")) or f"docs/images/{img}" in readme)
 
-    assert "[![Release: v0.2.2](https://img.shields.io/badge/release-v0.2.2-blue.svg)](CHANGELOG.md)" in readme and "English Overview" in readme and "docs/images/interrupt-flow.png" in readme
+    assert "[![Release: v0.3.0](https://img.shields.io/badge/release-v0.3.0-blue.svg)](CHANGELOG.md)" in readme and "English Overview" in readme and "docs/images/interrupt-flow.png" in readme
     assert "Hold-out Only" in (ROOT / "evals" / "README.md").read_text(encoding="utf-8") and all(j not in readme for j in ("外骨骼", "2PC", "毒丸", "墓碑"))
-    assert [ln for ln in (ROOT / "CHANGELOG.md").read_text(encoding="utf-8").splitlines() if ln.startswith("## ")] == ["## 0.2.2 — 2026-12-06", "## 0.2.1 — 2026-12-02", "## 0.2.0 — 2026-12-01", "## 0.1.0 — 2026-11-17"]
+    assert [ln for ln in (ROOT / "CHANGELOG.md").read_text(encoding="utf-8").splitlines() if ln.startswith("## ")] == ["## 0.3.0 — 2026-12-06", "## 0.2.2 — 2026-12-06", "## 0.2.1 — 2026-12-02", "## 0.2.0 — 2026-12-01", "## 0.1.0 — 2026-11-17"]
     cal_rep = calibration_report(settings, ROOT)
     assert (cal_rep["available"], cal_rep["active"], cal_rep["active_threshold"], cal_rep["validation_passed"], cal_rep["training_size"], cal_rep["validation_size"]) == (True, True, 0.174, True, 72, 24)
     assert _read_rag_eval_report(ROOT)["dataset"]["total_cases"] == 500

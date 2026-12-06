@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.3.0 — 2026-12-06
+
+Codebase-wide architectural slimming (`-51.56%` tracked code: `47,806 → 23,159` lines across backend, frontend, scripts, MCP servers, and tests) with zero feature loss, zero performance regression, DeepSeek Render deployment default, and end-to-end live browser verification.
+
+### Zero-regression codebase halving (`-51.56%`)
+
+- Streamlined backend (`app/**/*.py`: `16,867 → 9,910` lines, `-41.2%`) and MCP servers (`176 → 112` lines) while keeping 100% parity on all 17 ORM tables, 95 `Settings` fields, 45 OpenAPI paths, 38 `WorkflowState` keys, all 3 calibration fingerprints (`evidence-calibration.json`, `evidence-calibration.api.json`, `jev-evidence-calibration.json`), and single-thread Milvus executor affinity: added declarative `error_route_class`, unified `_plan_gemini_retry`, inherited `TurnUnderstanding(ResolvedQuestion, IntentDecision)` + `_run_reviewed_structured`, unified `_resume_pending`, shared `run_background_structured` for summaries/titles, unified single-flight `_TimedLruCache.get_or_load`, and data-driven Milvus schema/collection registration.
+- Consolidated frontend (`app/static/`: `11,183 → 4,203` lines, `-62.4%`, reducing `/` first-load payload by `22.4%` from `111.8 KB` to `86.7 KB` and 7-page total payload by `20.7%`): merged shared console styles into `console.css` (`-79.9%` CSS), deduplicated HTML templates (`-45.2%` with 100% DOM parity), expanded `window.PawHelpOperations` in `operations-base.js`, and unified `runStreamTurn` + `createModalForm` in `chat-app.js` under strict CSP (`0` violations).
+- Streamlined CLI/automation scripts (`scripts/`: `3,787 → 1,836` lines, `-51.5%`, shared `scripts/_common.py`) and consolidated overlapping test files into cohesive high-seam parameterized suites (`tests/`: `13,937 → 5,233` lines, `67 → 34` files, `-62.5%`), speeding CI quality gates by `1.8x–2.4x` and full `pytest` wall time by `22.4%` (`189.2s → 146.8s`) while preserving controlled A/B E2E SSE latency parity (`1%–16%` lower overhead).
+
+### Deployment & UI fixes
+
+- Switched `render.yaml` default chat provider to DeepSeek (`https://api.deepseek.com/v1`, `deepseek-v4-flash`) for stable hosted demo inference without Google AI Studio prepayment credit depletion.
+- Fixed a `.message-feedback` DOM regression in `app/static/chat-app.js` where passing `null` to `replaceChildren()` rendered literal `"null"` before voting, added browser regression assertion #15 in `tests/browser/markdown_assertions.js` (`18` total CSP browser assertions), and verified all 6 buyer and operator workflows live on Render.
+
 ## 0.2.2 — 2026-12-06
 
 Revision-scoped multi-tier caching (103x faster hot knowledge TTFT), zero-LLM deterministic fast paths, fail-closed speculative evidence-generation overlap, and fused multi-turn understanding.

@@ -15,7 +15,7 @@
 [![Source checks](https://github.com/yzd05/PawHelp/actions/workflows/source-checks.yml/badge.svg)](https://github.com/yzd05/PawHelp/actions/workflows/source-checks.yml)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
 ![Stack](https://img.shields.io/badge/stack-FastAPI%20%7C%20LangGraph%20%7C%20Milvus%202.6-1f2937)
-[![Release: v0.2.2](https://img.shields.io/badge/release-v0.2.2-blue.svg)](CHANGELOG.md)
+[![Release: v0.3.0](https://img.shields.io/badge/release-v0.3.0-blue.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![M8ven Score](https://m8ven.ai/badge/mcp/yzd05-pawhelp-e9nxnf?variant=verified)](https://m8ven.ai/mcp/yzd05-pawhelp-e9nxnf?s=readme)
 
