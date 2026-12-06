@@ -15,7 +15,7 @@
 [![Source checks](https://github.com/yzd05/PawHelp/actions/workflows/source-checks.yml/badge.svg)](https://github.com/yzd05/PawHelp/actions/workflows/source-checks.yml)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
 ![Stack](https://img.shields.io/badge/stack-FastAPI%20%7C%20LangGraph%20%7C%20Milvus%202.6-1f2937)
-[![Release: v0.2.1](https://img.shields.io/badge/release-v0.2.1-blue.svg)](CHANGELOG.md)
+[![Release: v0.2.2](https://img.shields.io/badge/release-v0.2.2-blue.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![M8ven Score](https://m8ven.ai/badge/mcp/yzd05-pawhelp-e9nxnf?variant=verified)](https://m8ven.ai/mcp/yzd05-pawhelp-e9nxnf?s=readme)
 
@@ -34,7 +34,7 @@
 - **两级证据门控，无据直接拒答**：知识问答在生成前依次经过「重排相关性校准门控」（本地 BGE 阈值 `0.174`、托管 API 阈值 `0.221`，由 `scoring_fingerprint` 哈希绑定文档与模型配置，失配自动告警回退）与「Jev / 大模型充分度核验」（在 `403` 道评测题上 `92%` 由 Jev 直接给出结论，`77` 道独立留出验证题 `0` 误放 `0` 误拒）；生成后二次核验行内角标 `[n]`，杜绝模型自编售后政策。
 - **双阶段状态图中断，写操作零误触**：基于 LangGraph 确定性状态图与 Checkpoint 持久化设置两道交互中断：买家名下有多笔订单且未指明单号时，先弹出选单卡片防猜单；触发 `create_ticket` 等写操作前，先渲染「待确认售后工单小票」，买家未点击确认前数据库零写入。
 - **500 题四路同口径检索与拒答基准**：基于 `16` 篇售后与商品文档（切分为 `97` 个知识块）构建 `500` 道评测题（`410` 道可答题 + `90` 道超纲拒答题）。`混合召回 + BGE 重排` 取得 **Recall@5 `0.997`**、**总体 MRR `0.900`**、**口语提问 MRR `0.956`**、**超纲无依据正确拒答率 `100%`（`90 / 90`）**。
-- **实时逐字流式输出与首字/总耗时遥测**：服务端在知识问答、订单政策复核与工具调用路由全程实时推送 `token` 流（内置控制标签流式缓冲器拦截半截内部标记），默认关闭非推理路由隐藏思考开销（本机订单选单恢复首字中位数 `17.13s -> 3.91s`，提速 **`4.38x`**），消息底部等宽计时条实时呈现等待耗时、首字延迟与总耗时。
+- **版本化多级缓存、故障关闭式投机并行与实时耗时遥测**：知识库写入口自动驱动 `KnowledgeRevisionTracker` 版本号失效（L1 答案缓存 + L2 检索/改写/向量缓存，高频知识问答中位首字 `6.53s -> 63ms`，提速 **`103x`**）；冷请求将首轮意图与检索并行、二阶门控与回答生成投机重叠（未通过门控即刻取消、零 token 泄露），配合多轮融合理解与自适应政策扩写，订单选单恢复首字中位数累计由 `17.13s` 降至 **`1.84s`**（提速 **`9.3x`**），消息底部等宽计时条实时呈现首字延迟与总耗时。
 - **盲区知识飞轮与 MySQL + Milvus 双写一致**：前台未命中依据或买家点踩的真实提问自动汇总至审核队列，经聚类去重、标准答案修订与政策冲突预检后，以 **MySQL 8.4 为唯一权威事实源**派生同步 **Milvus 2.6 稠密向量与 BM25 混合索引**；配套 `17` 类主题分类模型（独立测试集微平均 **F1 `0.953`**）量化未答知识盲区。
 - **Streamable HTTP MCP 业务解耦与公开只读防护**：物流轨迹（`logistics`）与售后工单（`aftersales`）通过独立 Streamable HTTP MCP 服务接入，支持工具权限策略热加载与会话租户隔离；公开演示模式内置 IP 滑动窗口与全局日预算限流、待审原问隐私锁及常量时间 `X-Admin-Token` 管理鉴权。
 

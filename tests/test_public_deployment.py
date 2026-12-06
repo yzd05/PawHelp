@@ -85,7 +85,12 @@ def test_gemini_request_payload_strips_unsupported_schema_keys_and_disables_flas
     from app.llm import _ALLOWED_GEMINI_SCHEMA_KEYS, create_fast_chat_model
     from app.tools.schemas import LogisticsArgs, OrderArgs, TicketArgs
     from app.workflow.titles import TitleResult
-    from app.workflow.understanding import ExpandedQueries, IntentDecision, ResolvedQuestion
+    from app.workflow.understanding import (
+        ExpandedQueries,
+        IntentDecision,
+        ResolvedQuestion,
+        TurnUnderstanding,
+    )
 
     gemini_settings = Settings(
         chat_base_url="https://generativelanguage.googleapis.com/v1beta/openai",
@@ -114,6 +119,7 @@ def test_gemini_request_payload_strips_unsupported_schema_keys_and_disables_flas
     for schema_cls in (
         IntentDecision,
         ResolvedQuestion,
+        TurnUnderstanding,
         ExpandedQueries,
         AfterSalesExtraction,
         TitleResult,

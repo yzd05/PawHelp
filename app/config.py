@@ -112,6 +112,13 @@ class Settings(BaseSettings):
     chat_global_daily_limit: int = Field(default=0, ge=0, le=500000)
     chat_trust_proxy_headers: bool = False
     public_demo_readonly: bool = False
+    fast_cache_enabled: bool = True
+    fast_cache_ttl_seconds: float = Field(default=300.0, ge=0.0, le=86400.0)
+    fast_cache_max_entries: PositiveInt = 512
+    fast_path_enabled: bool = True
+    speculative_retrieval_enabled: bool = True
+    speculative_generation_enabled: bool = True
+    fused_turn_understanding_enabled: bool = True
 
     @field_validator("fast_openai_model", mode="before")
     @classmethod

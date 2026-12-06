@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 import inspect
 import json
@@ -127,6 +127,7 @@ class KnowledgeAdminService:
         conversation_batch_size: int = 20,
         consistency_checker: KnowledgeConsistencyChecker | None = None,
         calibration_path: Path | None = None,
+        on_knowledge_change: Callable[[], object] | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._embedder = embedder
@@ -138,7 +139,12 @@ class KnowledgeAdminService:
         self._conversation_batch_size = conversation_batch_size
         self._consistency_checker = consistency_checker
         self._calibration_path = calibration_path
+        self._on_knowledge_change = on_knowledge_change
         self._mutation_lock = asyncio.Lock()
+
+    def _notify_knowledge_change(self) -> None:
+        if self._on_knowledge_change is not None:
+            self._on_knowledge_change()
 
     def count_materials(self) -> int:
 
@@ -294,6 +300,8 @@ class KnowledgeAdminService:
                 if request.vectorize_after and novel
                 else 0
             )
+            if novel:
+                self._notify_knowledge_change()
         return MarkdownKnowledgeIngestResult(
             inserted=len(novel),
             skipped_duplicates=sum(flags),
@@ -449,7 +457,9 @@ class KnowledgeAdminService:
                 chunk_id = rows[0].id
             if self._embedder is not None and self._vector_store is not None:
                 await self._vectorize_pending_unlocked()
+                self._notify_knowledge_change()
                 return await self._get_any_chunk(chunk_id)
+            self._notify_knowledge_change()
         return rows[0]
 
     async def update_chunk(
@@ -476,6 +486,7 @@ class KnowledgeAdminService:
                     row.source_kind = "manual"
                 await repository.mark_pending([row])
             await self._vectorize_pending_unlocked()
+            self._notify_knowledge_change()
             return await self._get_any_chunk(chunk_id)
 
     async def assert_consistent(self, question: str, answer: str, *, exclude_id: int | None = None) -> None:
@@ -572,6 +583,7 @@ class KnowledgeAdminService:
             await milvus_call(self._vector_store.delete, [str(chunk_id)])
             async with self._session_factory() as session, session.begin():
                 await KnowledgeRepository(session).delete_ids([chunk_id])
+            self._notify_knowledge_change()
 
     async def sync_materials(self) -> KnowledgeSyncResult:
 
@@ -619,6 +631,7 @@ class KnowledgeAdminService:
                     )
 
             vectorized = await self._vectorize_pending_unlocked()
+            self._notify_knowledge_change()
         rechecked, flagged, unavailable = await self._recheck_kept_entries()
         return KnowledgeSyncResult(
             replaced=len(stale_ids),
@@ -669,13 +682,16 @@ class KnowledgeAdminService:
                     session.commit,
                     batch_size=self._vectorize_batch_size,
                 )
-            return await vectorize_pending(
+            count = await vectorize_pending(
                 repository,
                 self._embedder,
                 self._vector_store,
                 session.commit,
                 batch_size=self._vectorize_batch_size,
             )
+            if count > 0 or reconcile:
+                self._notify_knowledge_change()
+            return count
 
     async def vectorize_pending(self) -> int:
 

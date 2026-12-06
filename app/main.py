@@ -31,6 +31,12 @@ from app.evaluation.runtime import DEFAULT_GENERATION_STRATEGIES
 from app.flywheel import Flywheel
 from app.knowledge.consistency import KnowledgeConsistencyChecker
 from app.knowledge.embedding import BgeM3Embedder
+from app.knowledge.fast_cache import (
+    CachedEmbedder,
+    CachedKnowledgeSearch,
+    CachedQueryPlanner,
+    KnowledgeRevisionTracker,
+)
 from app.knowledge.model_backends import ApiBgeM3Embedder, ApiBgeReranker, build_embedder, build_reranker
 from app.knowledge.mining import ConversationKnowledgeExtractor
 from app.knowledge.query_understanding import (
@@ -86,13 +92,21 @@ class _SecurityHeadersMiddleware:
 
 
 async def warm_knowledge_models(
-    embedder: BgeM3Embedder | ApiBgeM3Embedder, reranker: BgeReranker | ApiBgeReranker
+    embedder: BgeM3Embedder | ApiBgeM3Embedder | CachedEmbedder,
+    reranker: BgeReranker | ApiBgeReranker,
 ) -> None:
 
     started = time.perf_counter()
+    raw_embedder = getattr(embedder, "_inner", embedder)
     try:
-        await asyncio.to_thread(embedder.warm)
-        await asyncio.to_thread(reranker.warm)
+        if isinstance(raw_embedder, ApiBgeM3Embedder) and isinstance(reranker, ApiBgeReranker):
+            await asyncio.gather(
+                asyncio.to_thread(embedder.warm),
+                asyncio.to_thread(reranker.warm),
+            )
+        else:
+            await asyncio.to_thread(embedder.warm)
+            await asyncio.to_thread(reranker.warm)
     except Exception:
         logger.exception("knowledge model warm-up failed; models load on first query")
         raise
@@ -167,14 +181,29 @@ def create_app(
         active_session_factory = create_session_factory(owned_engine)
     else:
         active_session_factory = session_factory
-    embedder = build_embedder(active_settings)
+    raw_embedder = build_embedder(active_settings)
+    embedder = (
+        CachedEmbedder(raw_embedder)
+        if active_settings.fast_cache_enabled
+        else raw_embedder
+    )
     vector_store = MilvusKnowledgeStore.from_settings(active_settings)
     reranker = build_reranker(active_settings)
-    query_planner = QueryUnderstandingService(
+    revision_tracker = KnowledgeRevisionTracker()
+    raw_query_planner = QueryUnderstandingService(
         active_fast_model,
         method=active_settings.structured_output_method,
     )
-    knowledge_search = HybridKnowledgeSearch(
+    query_planner = (
+        CachedQueryPlanner(
+            raw_query_planner,
+            max_entries=max(512, active_settings.fast_cache_max_entries),
+            ttl_seconds=max(active_settings.fast_cache_ttl_seconds, 1800.0),
+        )
+        if active_settings.fast_cache_enabled
+        else raw_query_planner
+    )
+    raw_knowledge_search = HybridKnowledgeSearch(
         active_session_factory,
         embedder,
         vector_store,
@@ -185,12 +214,23 @@ def create_app(
         bm25_limit=active_settings.bm25_recall_limit,
         rerank_limit=active_settings.rerank_limit,
     )
+    knowledge_search = (
+        CachedKnowledgeSearch(
+            raw_knowledge_search,
+            revision_tracker,
+            max_entries=active_settings.fast_cache_max_entries,
+            ttl_seconds=active_settings.fast_cache_ttl_seconds,
+        )
+        if active_settings.fast_cache_enabled
+        else raw_knowledge_search
+    )
     active_tool_chat = tool_chat_service or WorkflowChatService(
         settings=active_settings,
         model=active_model,
         session_factory=active_session_factory,
         knowledge_search=knowledge_search,
         fast_model=active_fast_model,
+        revision_tracker=revision_tracker,
     )
     consistency_search = HybridKnowledgeSearch(
         active_session_factory,
@@ -221,6 +261,7 @@ def create_app(
             active_fast_model,
             method=active_settings.structured_output_method,
         ),
+        on_knowledge_change=revision_tracker.bump,
     )
     if rag_eval_runner is None:
 
@@ -323,7 +364,7 @@ def create_app(
             if owned_engine is not None:
                 await owned_engine.dispose()
 
-    application = FastAPI(title="PawHelp", version="0.2.1", lifespan=lifespan)
+    application = FastAPI(title="PawHelp", version="0.2.2", lifespan=lifespan)
     application.add_middleware(_SecurityHeadersMiddleware)
     application.mount(
         "/static", StaticFiles(directory=CHAT_PAGE_PATH.parent), name="static"

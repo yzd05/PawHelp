@@ -37,6 +37,7 @@ from app.context import ContextBudgetExceeded, PreparedContext
 from app.database.models import ToolAuditLog
 from app.knowledge.confidence import EvidenceGate
 from app.knowledge.evidence import EvidenceSufficiencyChecker
+from app.knowledge.fast_cache import KnowledgeAnswerCache, KnowledgeRevisionTracker
 from app.knowledge.jev_evidence import build_evidence_checker
 from app.knowledge.model_backends import build_embedder, build_reranker
 from app.knowledge.pipeline import KnowledgeEvidencePipeline, QuestionSplitter
@@ -121,6 +122,7 @@ class WorkflowState(TypedDict, total=False):
     agent_reminders: int
     agent_next: str
     ticket_requested: bool
+    cache_hit: bool
 
 
 class WorkflowChatService:
@@ -142,6 +144,7 @@ class WorkflowChatService:
         checkpointer: BaseCheckpointSaver | None = None,
         catalog: Any = None,
         fast_model: Any = None,
+        revision_tracker: KnowledgeRevisionTracker | None = None,
     ) -> None:
         self._settings = settings
         self._model = model
@@ -149,6 +152,12 @@ class WorkflowChatService:
             fast_model
             if fast_model is not None
             else (create_fast_chat_model(settings) if isinstance(model, ChatOpenAI) else model)
+        )
+        self._revision_tracker = revision_tracker or KnowledgeRevisionTracker()
+        self._answer_cache = KnowledgeAnswerCache(
+            self._revision_tracker,
+            max_entries=settings.fast_cache_max_entries if settings.fast_cache_enabled else 0,
+            ttl_seconds=settings.fast_cache_ttl_seconds if settings.fast_cache_enabled else 0.0,
         )
         self._session_factory = session_factory
         self._rng = rng or Random()
@@ -261,6 +270,7 @@ class WorkflowChatService:
             prepared_context=prepared,
             tool_runtime=runtime,
             layered_context=True,
+            is_new_conversation=request.conversation_id is None,
         )
 
     async def _persist_user_turn(
@@ -421,6 +431,7 @@ class WorkflowChatService:
             "complaint": nodes.complaint,
             "smalltalk": nodes.smalltalk,
             "other": nodes.other,
+            "cached_answer": nodes.cached_answer_node,
             "log": nodes.log_result,
         }.items():
             builder.add_node(name, node)
@@ -431,6 +442,7 @@ class WorkflowChatService:
             "route",
             after_route,
             {
+                "cached_answer": "cached_answer",
                 "knowledge": "retrieve",
                 "order_knowledge": "select_order",
                 "business": "agent",
@@ -445,7 +457,7 @@ class WorkflowChatService:
         builder.add_conditional_edges("confidence_gate", after_confidence_gate, {"agent": "agent", "log": "log"})
         builder.add_conditional_edges("agent", after_agent, {"agent": "agent", "execute_tools": "execute_tools", "log": "log"})
         builder.add_conditional_edges("execute_tools", after_agent, {"agent": "agent", "log": "log"})
-        for node in ("complaint", "smalltalk", "other"):
+        for node in ("complaint", "smalltalk", "other", "cached_answer"):
             builder.add_edge(node, "log")
         builder.add_edge("log", END)
         return builder.compile(checkpointer=self._checkpointer), nodes
@@ -484,22 +496,26 @@ class WorkflowChatService:
         yield ChatEvent("conversation", {"conversation_id": turn.conversation_id})
         graph, nodes = self._build_graph(turn)
         config = {"configurable": {"thread_id": f"{turn.user_id}:{turn.conversation_id}"}}
-        checkpoint = await self._checkpointer.aget_tuple(config)
-        values = checkpoint.checkpoint.get("channel_values", {}) if checkpoint else {}
         incoming = [m for m in turn.prepared_context.messages if not isinstance(m, SystemMessage)]
-        if values.get("context_version") != 7:
-            if turn.layered_context:
-                rebuilt = await self._reconstruct_history_from_db(turn.conversation_id)
-                seen_ids = {m.id for m in rebuilt if m.id}
-                for msg in incoming:
-                    if msg.id not in seen_ids:
-                        rebuilt.append(msg)
-                delta: list[BaseMessage] = [RemoveMessage(id=REMOVE_ALL_MESSAGES), *rebuilt]
-            else:
-                delta = [RemoveMessage(id=REMOVE_ALL_MESSAGES), *incoming]
+        if turn.is_new_conversation:
+            values: dict[str, Any] = {}
+            delta: list[BaseMessage] = [RemoveMessage(id=REMOVE_ALL_MESSAGES), *incoming]
         else:
-            ids = {m.id for m in values.get("messages", [])}
-            delta = [m for m in incoming if m.id not in ids]
+            checkpoint = await self._checkpointer.aget_tuple(config)
+            values = checkpoint.checkpoint.get("channel_values", {}) if checkpoint else {}
+            if values.get("context_version") != 7:
+                if turn.layered_context:
+                    rebuilt = await self._reconstruct_history_from_db(turn.conversation_id)
+                    seen_ids = {m.id for m in rebuilt if m.id}
+                    for msg in incoming:
+                        if msg.id not in seen_ids:
+                            rebuilt.append(msg)
+                    delta = [RemoveMessage(id=REMOVE_ALL_MESSAGES), *rebuilt]
+                else:
+                    delta = [RemoveMessage(id=REMOVE_ALL_MESSAGES), *incoming]
+            else:
+                ids = {m.id for m in values.get("messages", [])}
+                delta = [m for m in incoming if m.id not in ids]
 
         initial: WorkflowState = {
             "raw_question": turn.raw_question,
@@ -537,6 +553,7 @@ class WorkflowChatService:
             "agent_reminders": 0,
             "agent_next": "agent",
             "ticket_requested": ticket_requested(turn.raw_question, bool(values.get("ticket_requested", False))),
+            "cache_hit": False,
         }
         async for event in self._run_graph(graph, nodes, initial, turn):
             yield event
@@ -587,7 +604,7 @@ class WorkflowChatService:
                         },
                     },
                     stream_mode="custom",
-                    durability="sync",
+                    durability="async",
                 ):
                     if isinstance(item, dict) and isinstance(item.get("name"), str):
                         ev_name = item["name"]
@@ -634,6 +651,8 @@ class WorkflowChatService:
         except Exception:
             logger.exception("workflow execution failed conversation=%s", turn.conversation_id)
             yield self._error_event(turn, code="workflow_error", message="客服暂时无法处理，请稍后重试")
+        finally:
+            await nodes.cleanup()
 
     async def _pending_order_context(
         self,

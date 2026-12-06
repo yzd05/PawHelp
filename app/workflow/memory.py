@@ -208,6 +208,16 @@ class HistoryView:
     layer2_raw: tuple[BaseMessage, ...]
 
 
+def _tool_schema_signature(schema: Any) -> str:
+    if schema is None:
+        return ""
+    if isinstance(schema, dict):
+        return json.dumps(schema, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    if isinstance(schema, type):
+        return f"{schema.__module__}.{schema.__qualname__}"
+    return repr(schema)
+
+
 class ConversationMemory:
 
     def __init__(
@@ -267,6 +277,9 @@ class ConversationMemory:
         self.tasks: dict[int, asyncio.Task[None]] = {}
         self._failed_anchors: dict[tuple[int, int], int] = {}
         self.closing = False
+        self._for_tools_cache: dict[
+            tuple[tuple[str, str, str], ...], tuple[str, int, ContextBudget]
+        ] = {}
 
     def count(self, messages: Sequence[BaseMessage]) -> int:
         return int(count_tokens_approximately(list(messages), chars_per_token=self.settings.context_chars_per_token))
@@ -293,15 +306,43 @@ class ConversationMemory:
         )
 
     def for_tools(self, tools: Sequence[Any]) -> "ConversationMemory":
+        key = tuple(
+            (
+                str(getattr(tool, "name", "")),
+                str(getattr(tool, "description", "")),
+                _tool_schema_signature(getattr(tool, "args_schema", None)),
+            )
+            for tool in tools
+        )
+        cached = self._for_tools_cache.get(key)
+        if cached is not None:
+            schemas, schema_tokens, budget = cached
+            view = object.__new__(ConversationMemory)
+            view.settings = self.settings
+            view.sessions = self.sessions
+            view.model = self.model
+            view.observability = self.observability
+            view.max_summary_attempts = self.max_summary_attempts
+            view.system = self.system
+            view.schemas = schemas
+            view.schema_tokens = schema_tokens
+            view.window_known = self.window_known
+            view.budget = budget
+            view.tasks = self.tasks
+            view._failed_anchors = self._failed_anchors
+            view.closing = self.closing
+            view._for_tools_cache = self._for_tools_cache
+            return view
 
         from langchain_core.utils.function_calling import convert_to_openai_tool
 
+        schemas = json.dumps([convert_to_openai_tool(t) for t in tools], ensure_ascii=False)
         view = ConversationMemory(
             self.settings,
             self.sessions,
             self.model,
             self.system,
-            json.dumps([convert_to_openai_tool(t) for t in tools], ensure_ascii=False),
+            schemas,
             observability=self.observability,
             max_summary_attempts=self.max_summary_attempts,
             _log_unknown_window=False,
@@ -309,6 +350,9 @@ class ConversationMemory:
         view.tasks = self.tasks
         view._failed_anchors = self._failed_anchors
         view.closing = self.closing
+        view._for_tools_cache = self._for_tools_cache
+        if len(self._for_tools_cache) < 64:
+            self._for_tools_cache[key] = (view.schemas, view.schema_tokens, view.budget)
         return view
 
     def compress(self, messages: Sequence[BaseMessage]) -> list[BaseMessage]:

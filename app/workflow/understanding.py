@@ -88,6 +88,34 @@ class ExpandedQueries(BaseModel):
         return clean[:4]
 
 
+class TurnUnderstanding(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    question: str = Field(
+        min_length=1,
+        description="Standalone customer question, or verbatim original if already clear",
+    )
+    reference_status: Literal["clear", "resolved", "ambiguous"] = "clear"
+    intent: Intent
+    confidence: float = Field(ge=0, le=1)
+    task_kind: Literal["general_information", "order_specific", "progress_query", "unspecified"] = "unspecified"
+    requested_lookups: list[LookupTool] = Field(default_factory=list, max_length=2)
+    clarification_question: str = Field(default="", max_length=200)
+
+    @field_validator("question")
+    @classmethod
+    def strip_question(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("question must not be blank")
+        return value
+
+    @field_validator("requested_lookups")
+    @classmethod
+    def unique_lookups(cls, values: list[str]) -> list[str]:
+        return list(dict.fromkeys(values))
+
+
 RESOLVE_PROMPT = """你只负责理解本轮问题，输出 JSON：question、reference_status、clarification_question。
 reference_status 只能为 clear（本身清楚）、resolved（历史唯一消解）、ambiguous（仍有歧义）。不需要澄清时 clarification_question 为空。
 参考此前对话补全“它/这个/那单/刚才那个”等指代，并把明显口语模糊问法归一为准确、简短的标准问法。
@@ -148,6 +176,12 @@ confidence 是 0 到 1 的自报把握，不是已校准概率。拿不准可以
 EXPAND_PROMPT = """仅为检索店铺退款退货/订单取消/售后政策条款生成多角度查询，输出 JSON，字段只能是 queries 数组。
 给 2–4 条不重复、短而可检索的通用政策中文问句（不要在检索词里写具体订单号），结合已核实的商品类别与订单状态覆盖对应规则：
 待付款/待发货需检索“订单可以修改或取消吗”“如何申请退款”；已发货未签收需检索“订单已发货可以取消吗 拒收退货流程”“拒收后的退款”“如何申请退款”；已签收需检索“无理由退货适用范围与7天期限”“如何申请退款”或保修换货规则。不得编造事实，不要直接回答用户。"""
+
+FUSED_UNDERSTANDING_PROMPT = (
+    RESOLVE_PROMPT
+    + "\n\n同时在同一份 JSON 中完成意图分类，输出字段：question、reference_status、intent、confidence、task_kind、requested_lookups、clarification_question。\n"
+    + INTENT_PROMPT
+)
 
 
 def _history_messages(messages: list[BaseMessage]) -> list[BaseMessage]:
@@ -318,6 +352,65 @@ def plan_route(decision: IntentDecision, resolution: ResolvedQuestion, *, collec
     routes: dict[str, Route] = {"商品咨询": "knowledge", "人工": "business", "会话回顾": "business",
                                 "投诉": "complaint", "闲聊": "smalltalk"}
     return RoutePlan(routes[intent])
+
+
+async def understand_turn(
+    model: object, method: str, question: str, messages: list[BaseMessage]
+) -> tuple[ResolvedQuestion, IntentDecision]:
+    if explicit_history_recall(question):
+        return ResolvedQuestion(question=question), IntentDecision(intent="会话回顾", confidence=1.0)
+    history = _history_messages(messages)
+    has_current = any(m.additional_kwargs.get("current_question") for m in history)
+    base_messages = list(history)
+    if not has_current and (
+        not base_messages or not isinstance(base_messages[-1], HumanMessage) or base_messages[-1].content != question
+    ):
+        base_messages.append(HumanMessage(content=question, additional_kwargs={"current_question": True}))
+    previous = None
+    resolution = ResolvedQuestion(question=question)
+    decision = IntentDecision(intent="其他", confidence=0)
+    for attempt in range(2):
+        prompt = FUSED_UNDERSTANDING_PROMPT
+        if attempt:
+            prompt += (
+                "\n这是唯一一次复核。重新核对当前问题和上下文：不能把未知答案或缺订单号判为其他。真实业务无关仍保留其他。\n"
+                "上次结果（仅供复核，不是事实）："
+                + str(previous)
+            )
+        try:
+            raw = await model.with_structured_output(
+                TurnUnderstanding, method=method
+            ).ainvoke([SystemMessage(content=prompt), *base_messages])
+            parsed = TurnUnderstanding.model_validate(raw)
+            previous = parsed.model_dump()
+            resolution = ResolvedQuestion(
+                question=parsed.question,
+                reference_status=parsed.reference_status,
+                clarification_question=parsed.clarification_question,
+            )
+            decision = IntentDecision(
+                intent=parsed.intent,
+                confidence=parsed.confidence,
+                task_kind=parsed.task_kind,
+                requested_lookups=parsed.requested_lookups,
+                clarification_question=parsed.clarification_question,
+            )
+            logger.info("fused_understanding attempt=%s result=%s", attempt + 1, json.dumps(previous, ensure_ascii=False))
+            if decision.intent != "其他" and decision.confidence >= INTENT_REVIEW_THRESHOLD:
+                return resolution, decision
+        except _FAST_FAIL_TRANSPORT_ERRORS:
+            logger.warning(
+                "fused_understanding transport failure attempt=%s; degrading immediately",
+                attempt + 1,
+                exc_info=True,
+            )
+            return ResolvedQuestion(question=question), IntentDecision(intent="其他", confidence=0)
+        except Exception:
+            logger.exception("fused_understanding invalid attempt=%s", attempt + 1)
+            previous = "结构化输出无效"
+            if attempt:
+                return ResolvedQuestion(question=question), IntentDecision(intent="其他", confidence=0)
+    return resolution, decision
 
 
 async def expand_queries(

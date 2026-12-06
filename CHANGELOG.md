@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.2.2 — 2026-12-06
+
+Revision-scoped multi-tier caching (103x faster hot knowledge TTFT), zero-LLM deterministic fast paths, fail-closed speculative evidence-generation overlap, and fused multi-turn understanding.
+
+### Multi-tier caching & deterministic fast paths
+
+- Added `app/knowledge/fast_cache.py` outside `SCORING_SOURCES` (keeping both local and API `scoring_fingerprint` calibration contracts byte-identical): `CachedEmbedder` (per-string partial-batch embedding reuse), `CachedQueryPlanner` (zero-LLM short-circuit for canonical policy subqueries plus single-flight coalescing), `CachedKnowledgeSearch`, and L1 `KnowledgeAnswerCache` for verified stateless knowledge replies.
+- Wired `KnowledgeRevisionTracker` invalidation callbacks into every `KnowledgeAdminService` write path (`ingest_markdown`, `create_manual`, `update_chunk`, `delete_chunk`, `sync_materials`, `vectorize_pending`, and flywheel publish) so any knowledge mutation instantly clears stale L1/L2 cache entries. Live benchmark on repeated knowledge questions dropped median TTFT from `6.534s` to `0.063s` (`103.5x` faster, min `53.7ms` / `121.7x`) while preserving `[n]` citations and full MySQL persistence.
+- Added `app/workflow/fast_path.py` with a zero-LLM deterministic fast path for unambiguous greetings (`~59–89ms` median TTFT), skipped 4 empty Turn-1 history/checkpoint DB lookups on brand-new conversations (`PreparedTurn.is_new_conversation`), memoized `ConversationMemory.for_tools()` tool-schema token budgets, switched LangGraph streaming to `durability="async"`, and parallelized hosted API embedder/reranker warm-up.
+
+### Cold-path concurrency & speculative overlap
+
+- Overlapped Turn-1 clear knowledge retrieval and tool-resource prefetch concurrently with `classify_intent` (`~3ms` retrieval wait after classification on live out-of-scope and knowledge turns) and converted general-policy `expand_queries` into adaptive fallback (zero LLM expansion when direct retrieval already passes Stage-1 `EvidenceGate`, automatically expanding only on Stage-1 misses).
+- Added fail-closed `SpeculativeGeneration` (configurable via `SPECULATIVE_GENERATION_ENABLED`) to overlap Stage-2 `EvidenceSufficiencyChecker` with buffered answer generation: approved turns flush pre-generated tokens immediately to SSE, while refused turns cancel and discard buffered tokens with zero leakage (`100%` clean refusal verified in unit and live runs). Live order-bound policy resume (`#1001`) median TTFT improved `2.13x` over `v0.2.1` (`3.914s → 1.838s`, `9.32x` cumulative speedup from `17.134s`).
+- Added fused multi-turn `TurnUnderstanding` / `understand_turn` (configurable via `FUSED_TURN_UNDERSTANDING_ENABLED`, verified against Gemini's strict 8-key `FunctionDeclaration` schema) to combine reference resolution and intent classification into a single structured LLM call on follow-up turns, plus deterministic subqueries for delivered-order return follow-ups.
+
 ## 0.2.1 — 2026-12-02
 
 Live SSE token streaming, 4.38x order-policy TTFT speedup, order-grounded policy evaluation, full-stack Docker Compose profile, and animated showcase documentation.

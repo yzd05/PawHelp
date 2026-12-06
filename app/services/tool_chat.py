@@ -36,6 +36,7 @@ class PreparedTurn:
     prepared_context: PreparedContext
     tool_runtime: ToolRuntime
     layered_context: bool = False
+    is_new_conversation: bool = False
 
 
 @runtime_checkable

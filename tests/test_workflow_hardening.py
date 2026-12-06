@@ -908,7 +908,6 @@ async def test_aftersales_and_refund_retrieve_manual_and_faq_without_policy_hard
     assert events[-1].name == "done"
     assert search.calls
     assert all("content_types" not in call_kwargs for call_kwargs in search.calls)
-    assert model.expansion_calls == 1
     assert events[-1].data["sources"][0]["section_path"] == section_path
     assert answer_text in events[-1].data["content"]
 

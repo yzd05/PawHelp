@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import suppress
 from contextvars import ContextVar
 from datetime import UTC, datetime
 import json
@@ -16,10 +17,12 @@ from langchain_core.messages import (
     SystemMessage,
     ToolMessage,
 )
+from langchain_openai import ChatOpenAI
 from langgraph.config import get_stream_writer
 from langgraph.types import interrupt
 
 from app.context import ContextBudgetExceeded
+from app.knowledge.fast_cache import CachedKnowledgeAnswer
 from app.knowledge.search import RetrievalStrategy
 from app.observability import record_intent
 from app.repositories.orders import OrderNotFound
@@ -31,6 +34,12 @@ from app.services.tool_chat import (
 )
 from app.tools.executor import ToolExecutor
 from app.tools.registry import ToolRegistry
+from app.workflow.fast_path import (
+    SpeculativeGeneration,
+    can_speculate_retrieval,
+    match_fast_smalltalk,
+)
+from app.workflow.tool_agent import build_initial_agent_context
 from app.workflow.understanding import (
     IntentDecision,
     ResolvedQuestion,
@@ -43,6 +52,7 @@ from app.workflow.understanding import (
     order_like_numbers,
     plan_route,
     resolve_question,
+    understand_turn,
     understanding_history,
 )
 
@@ -167,6 +177,12 @@ def _deterministic_order_subqueries(summary_tag: str, eval_question: str) -> lis
         return [eval_question, "订单可以修改或取消吗", "如何申请退款"]
     if eval_question.endswith("是否符合无理由退货期限条件，以及如何申请退款？"):
         return [eval_question, "无理由退货适用范围", "如何申请退款"]
+    if (
+        "状态为已签收" in summary_tag
+        and not _EXTRA_CONDITION_RE.search(eval_question)
+        and re.search(r"能退|退货|退款|无理由", eval_question)
+    ):
+        return [eval_question, "无理由退货适用范围", "如何申请退款"]
     return None
 
 
@@ -181,26 +197,79 @@ class TurnNodes:
         self.history_summary: str = ""
         self.understanding_messages: list[BaseMessage] | None = None
         self.agent_context: list[BaseMessage] | None = None
+        self.cached_answer: CachedKnowledgeAnswer | None = None
+        self.cache_eligible: bool = False
+        self.cache_start_revision: int = 0
+        self.fused_intent_decision: IntentDecision | None = None
+        self.fast_smalltalk_decision: IntentDecision | None = None
+        self._speculative_gather_task: asyncio.Task[tuple[Any, Any, list[str]]] | None = None
+        self._speculative_gather_question: str = ""
+        self._resources_task: asyncio.Task[tuple[ToolRegistry, Any]] | None = None
+        self._speculative_generation: SpeculativeGeneration | None = None
 
     @property
     def memory(self) -> Any:
 
         return self._memory or self.service._memory
 
+    async def _load_resources(self) -> tuple[ToolRegistry, Any]:
+        registry = await self.service._catalog.snapshot(self.turn.tool_runtime)
+        memory = self.service._memory.for_tools(registry.tools)
+        if self.turn.layered_context and memory.budget.history <= 0:
+            raise ContextBudgetExceeded()
+        self._registry, self._memory = registry, memory
+        return registry, memory
+
+    def prefetch_resources(self) -> None:
+        if self._registry is None and self._resources_task is None:
+            self._resources_task = asyncio.create_task(self._load_resources())
+
     async def resources(self) -> tuple[ToolRegistry, Any]:
 
-        if self._registry is None:
-            registry = await self.service._catalog.snapshot(self.turn.tool_runtime)
-            memory = self.service._memory.for_tools(registry.tools)
-            if self.turn.layered_context and memory.budget.history <= 0:
-                raise ContextBudgetExceeded()
-            self._registry, self._memory = registry, memory
-        return self._registry, self._memory
+        if self._registry is not None:
+            return self._registry, self._memory
+        if self._resources_task is not None:
+            task = self._resources_task
+            self._resources_task = None
+            return await task
+        return await self._load_resources()
+
+    def pop_speculative_generation(self) -> SpeculativeGeneration | None:
+        spec = self._speculative_generation
+        self._speculative_generation = None
+        return spec
+
+    async def _cancel_speculative_gather(self) -> None:
+        task = self._speculative_gather_task
+        self._speculative_gather_task = None
+        self._speculative_gather_question = ""
+        if task is not None:
+            if not task.done():
+                task.cancel()
+            with suppress(asyncio.CancelledError, BaseException):
+                await task
+
+    async def cleanup(self) -> None:
+        await self._cancel_speculative_gather()
+        if self._resources_task is not None:
+            res_task = self._resources_task
+            self._resources_task = None
+            if not res_task.done():
+                res_task.cancel()
+            with suppress(asyncio.CancelledError, BaseException):
+                await res_task
+        spec = self.pop_speculative_generation()
+        if spec is not None:
+            await spec.cancel()
 
     async def load_history(self, state: dict[str, Any]) -> tuple[list[BaseMessage], str, int]:
 
         if self.history_messages is not None:
             return self.history_messages, self.history_summary, int(state.get("trimmed_messages", 0))
+        if self.turn.is_new_conversation:
+            self.history_messages = []
+            self.history_summary = ""
+            return [], "", 0
         memory = self.memory
         if self.turn.layered_context:
             prior_groups = memory.groups(state["messages"], state["user_message_id"])
@@ -255,7 +324,61 @@ class TurnNodes:
             turn_id=state["user_message_id"],
         )
         has_prior_context = bool(history) or bool(summary) or collecting_ticket
-        resolution = await self._resolve(state["raw_question"], shared, has_prior_context=has_prior_context)
+        raw = state["raw_question"]
+        self.cache_eligible = (
+            not has_prior_context
+            and service._settings.fast_cache_enabled
+            and not explicit_history_recall(raw)
+            and not explicit_order_ids(raw)
+            and not explicit_order_ambiguity(raw)
+            and not _NEEDS_FIRST_TURN_RESOLVE.search(raw)
+        )
+        if self.cache_eligible:
+            self.cache_start_revision = service._answer_cache.revision
+            hit = service._answer_cache.get(
+                raw,
+                model_name=service._settings.openai_model,
+                shop_name=service._settings.shop_name,
+            )
+            if hit is not None:
+                self.cached_answer = hit
+                logger.info("workflow cache_hit=l1 conversation=%s", turn.conversation_id)
+                return {
+                    "question": raw,
+                    "reference_status": "clear",
+                    "clarification_question": "",
+                    "input_tokens_estimate": max(1, self.memory.count(shared)),
+                    "trimmed_messages": trimmed,
+                }
+        if not has_prior_context and service._settings.fast_path_enabled:
+            fast_smalltalk = match_fast_smalltalk(raw)
+            if fast_smalltalk is not None:
+                self.fast_smalltalk_decision = fast_smalltalk
+                logger.info("workflow fast_path=smalltalk conversation=%s", turn.conversation_id)
+                return {
+                    "question": raw,
+                    "reference_status": "clear",
+                    "clarification_question": "",
+                    "input_tokens_estimate": max(1, self.memory.count(shared)),
+                    "trimmed_messages": trimmed,
+                }
+        resolution = await self._resolve(raw, shared, has_prior_context=has_prior_context)
+        if (
+            not has_prior_context
+            and resolution.reference_status == "clear"
+            and service._settings.speculative_retrieval_enabled
+            and can_speculate_retrieval(resolution.question, has_prior_context=False)
+            and callable(getattr(service._evidence_pipeline, "gather", None))
+        ):
+            self._speculative_gather_question = resolution.question
+            self._speculative_gather_task = asyncio.create_task(
+                service._evidence_pipeline.gather(
+                    resolution.question,
+                    strategy=RetrievalStrategy.HYBRID_RERANK,
+                    limit=service._settings.rerank_top_k,
+                )
+            )
+            self.prefetch_resources()
         logger.info(
             "workflow resolved question=%s reference_status=%s",
             resolution.question,
@@ -268,6 +391,31 @@ class TurnNodes:
             "input_tokens_estimate": max(1, self.memory.count(shared)),
             "trimmed_messages": trimmed,
         }
+
+    def _sanitize_resolution(
+        self,
+        raw: str,
+        shared: list[BaseMessage],
+        resolution: ResolvedQuestion,
+    ) -> ResolvedQuestion:
+        service = self.service
+        known_numbers = order_like_numbers(
+            "\n".join(str(m.content) for m in shared if isinstance(m, HumanMessage))
+        )
+        too_long = (
+            service._memory.count([HumanMessage(content=resolution.question)])
+            > service._settings.max_user_input_tokens
+        )
+        if not order_like_numbers(resolution.question).issubset(known_numbers) or too_long:
+            logger.warning("workflow resolver invented an order-like number; using raw question")
+            resolution = ResolvedQuestion(question=raw)
+        if resolution.reference_status == "ambiguous":
+            resolution = resolution.model_copy(update={"question": raw})
+        requested_ids = explicit_order_ids(raw)
+        if len(requested_ids) == 1 and explicit_order_ids(resolution.question) != requested_ids:
+            resolution = resolution.model_copy(update={"question": raw})
+            logger.info("workflow current_order_binding preserved order=%s", requested_ids[0])
+        return resolution
 
     async def _resolve(
         self,
@@ -291,6 +439,27 @@ class TurnNodes:
             return ResolvedQuestion(question=raw, reference_status="clear")
 
         service = self.service
+        use_fused = (
+            has_prior_context
+            and service._settings.fused_turn_understanding_enabled
+            and (
+                isinstance(service._fast_model, ChatOpenAI)
+                or bool(getattr(service._fast_model, "supports_fused_understanding", False))
+            )
+        )
+        if use_fused:
+            try:
+                resolution, decision = await understand_turn(
+                    service._fast_model,
+                    service._settings.structured_output_method,
+                    raw,
+                    shared,
+                )
+                self.fused_intent_decision = decision
+                return self._sanitize_resolution(raw, shared, resolution)
+            except Exception:
+                logger.exception("workflow fused understanding failed conversation=%s", self.turn.conversation_id)
+                self.fused_intent_decision = None
         try:
             resolution = await resolve_question(
                 service._fast_model,
@@ -298,30 +467,43 @@ class TurnNodes:
                 raw,
                 shared,
             )
-            known_numbers = order_like_numbers(
-                "\n".join(str(m.content) for m in shared if isinstance(m, HumanMessage))
-            )
-            too_long = (
-                service._memory.count([HumanMessage(content=resolution.question)])
-                > service._settings.max_user_input_tokens
-            )
-            if not order_like_numbers(resolution.question).issubset(known_numbers) or too_long:
-                logger.warning("workflow resolver invented an order-like number; using raw question")
-                resolution = ResolvedQuestion(question=raw)
-            if resolution.reference_status == "ambiguous":
-                resolution = resolution.model_copy(update={"question": raw})
+            return self._sanitize_resolution(raw, shared, resolution)
         except Exception:
             logger.exception("workflow reference resolution failed conversation=%s", self.turn.conversation_id)
-            resolution = ResolvedQuestion(question=raw)
-        requested_ids = explicit_order_ids(raw)
-        if len(requested_ids) == 1 and explicit_order_ids(resolution.question) != requested_ids:
-            resolution = resolution.model_copy(update={"question": raw})
-            logger.info("workflow current_order_binding preserved order=%s", requested_ids[0])
-        return resolution
+            return ResolvedQuestion(question=raw)
 
     async def classify_intent(self, state: dict[str, Any]) -> dict[str, object]:
         service = self.service
         logger.info("workflow node=classify_intent conversation=%s", self.turn.conversation_id)
+        if self.cached_answer is not None:
+            record_intent(self.cached_answer.intent)
+            return {
+                "intent": self.cached_answer.intent,
+                "intent_confidence": self.cached_answer.intent_confidence,
+                "task_kind": self.cached_answer.task_kind,
+                "required_tools": [],
+                "clarification_question": "",
+            }
+        if self.fast_smalltalk_decision is not None:
+            decision = self.fast_smalltalk_decision
+            record_intent(decision.intent)
+            return {
+                "intent": decision.intent,
+                "intent_confidence": decision.confidence,
+                "task_kind": decision.task_kind,
+                "required_tools": [],
+                "clarification_question": "",
+            }
+        if self.fused_intent_decision is not None:
+            decision = self.fused_intent_decision
+            record_intent(decision.intent)
+            return {
+                "intent": decision.intent,
+                "intent_confidence": decision.confidence,
+                "task_kind": decision.task_kind,
+                "required_tools": list(decision.requested_lookups) if decision.intent in _LOOKUP_INTENTS else [],
+                "clarification_question": state.get("clarification_question") or decision.clarification_question,
+            }
         try:
             understanding_msgs = self.understanding_messages
             if understanding_msgs is None:
@@ -352,6 +534,15 @@ class TurnNodes:
             return {"intent": "其他", "intent_confidence": 0.0}
 
     async def route(self, state: dict[str, Any]) -> dict[str, object]:
+        if self.cached_answer is not None:
+            return {
+                "route": "knowledge",
+                "routing_decision": "cached_hit",
+                "routing_reason": "l1_answer_cache",
+                "needs_order": False,
+                "clarification_question": "",
+                "ticket_requested": False,
+            }
         collecting_ticket = bool(state.get("ticket_requested")) and state["intent"] in {"人工", "售后", "投诉"}
         decision = IntentDecision(
             intent=state["intent"],
@@ -365,6 +556,8 @@ class TurnNodes:
             clarification_question=state.get("clarification_question", ""),
         )
         plan = plan_route(decision, resolution, collecting_ticket=collecting_ticket)
+        if plan.route != "knowledge" or plan.decision != "execute":
+            await self._cancel_speculative_gather()
         conversation_id = self.turn.conversation_id
         logger.info(
             "workflow node=route intent=%s destination=%s conversation=%s",
@@ -395,6 +588,21 @@ class TurnNodes:
                 and plan.route == "business"
                 and (state["intent"] == "人工" or plan.reason == "ticket_description_continuation")
             ),
+        }
+
+    async def cached_answer_node(self, state: dict[str, Any]) -> dict[str, object]:
+        hit = self.cached_answer
+        if hit is None:
+            return {"answer": _KNOWLEDGE_REFUSAL, "sources": [], "actions": list(_KNOWLEDGE_REFUSAL_ACTIONS)}
+        return {
+            "queries": list(hit.queries),
+            "sources": [dict(item) for item in hit.sources],
+            "retrieved_chunks": [dict(item) for item in hit.retrieved_chunks],
+            "evidence_confidence": dict(hit.evidence_confidence),
+            "confident": True,
+            "answer": hit.answer,
+            "actions": list(hit.actions),
+            "cache_hit": True,
         }
 
     async def select_order(self, state: dict[str, Any]) -> dict[str, object]:
@@ -484,7 +692,7 @@ class TurnNodes:
         if fast_queries is not None:
             queries = fast_queries
             pre_split = fast_queries[1:]
-        elif state["intent"] in _POLICY_INTENTS:
+        elif state["intent"] in _POLICY_INTENTS and state.get("route") == "order_knowledge":
             splitter = getattr(service._evidence_pipeline, "splitter", None)
             split_fn = getattr(splitter, "split_uncached", None) or getattr(splitter, "split", None)
             if callable(split_fn):
@@ -497,33 +705,149 @@ class TurnNodes:
                 queries = await self._policy_queries(state, eval_question=eval_question, order_hint=order_hint)
         else:
             queries = [eval_question]
-        if pre_split is not None:
-            token = PRE_SPLIT_QUERIES.set(pre_split)
-            try:
-                retrieval = await service._evidence_pipeline.retrieve(eval_question, extra_queries=queries, **kwargs)
-            finally:
-                PRE_SPLIT_QUERIES.reset(token)
+        pipeline = service._evidence_pipeline
+        can_overlap = (
+            callable(getattr(pipeline, "gather", None))
+            and hasattr(pipeline, "gate")
+            and hasattr(pipeline, "checker")
+        )
+        if can_overlap:
+            if (
+                self._speculative_gather_task is not None
+                and pre_split is None
+                and self._speculative_gather_question == eval_question
+                and (not queries or queries == [eval_question])
+            ):
+                task = self._speculative_gather_task
+                self._speculative_gather_task = None
+                self._speculative_gather_question = ""
+                results, matches, used_queries = await task
+            else:
+                await self._cancel_speculative_gather()
+                if pre_split is not None:
+                    token = PRE_SPLIT_QUERIES.set(pre_split)
+                    try:
+                        results, matches, used_queries = await pipeline.gather(
+                            eval_question, extra_queries=queries, **kwargs
+                        )
+                    finally:
+                        PRE_SPLIT_QUERIES.reset(token)
+                else:
+                    results, matches, used_queries = await pipeline.gather(
+                        eval_question, extra_queries=queries, **kwargs
+                    )
+            evidence = pipeline.evidence(matches)
+            sources = [{key: item[key] for key in ("number", "chunk_id", "category", "section_path")} for item in evidence]
+            snapshot = [{**item, "answer": match.chunk.answer} for item, match in zip(evidence, matches)][
+                : service._settings.observation_snapshot_limit
+            ]
+            numeric = pipeline.gate.check(evidence, legacy_confident=any(r.confident for r in results))
+            if (
+                not numeric.accepted
+                and state["intent"] in _POLICY_INTENTS
+                and state.get("route") == "knowledge"
+                and fast_queries is None
+            ):
+                expanded = await self._policy_queries(state, eval_question=eval_question, order_hint=order_hint)
+                if len(expanded) > 1 or (expanded and expanded != [eval_question]):
+                    results, matches, used_queries = await pipeline.gather(
+                        eval_question, extra_queries=expanded, **kwargs
+                    )
+                    evidence = pipeline.evidence(matches)
+                    sources = [
+                        {key: item[key] for key in ("number", "chunk_id", "category", "section_path")}
+                        for item in evidence
+                    ]
+                    snapshot = [{**item, "answer": match.chunk.answer} for item, match in zip(evidence, matches)][
+                        : service._settings.observation_snapshot_limit
+                    ]
+                    numeric = pipeline.gate.check(evidence, legacy_confident=any(r.confident for r in results))
+            completeness = None
+            spec: SpeculativeGeneration | None = None
+            if numeric.accepted:
+                checker_task = asyncio.create_task(pipeline.checker.check(eval_question, evidence))
+                try:
+                    if (
+                        service._settings.speculative_generation_enabled
+                        and not state.get("required_tools")
+                    ):
+                        registry, memory = await self.resources()
+                        history_messages, history_summary, trimmed_messages = await self.load_history(state)
+                        spec_context = build_initial_agent_context(
+                            state,
+                            history_messages,
+                            history_summary,
+                            memory,
+                            knowledge=True,
+                            recalling=False,
+                            evidence=evidence,
+                        )
+                        context_tokens = memory.count(spec_context)
+                        if context_tokens <= memory.budget.request:
+                            selector = service._model.bind_tools(registry.tools, parallel_tool_calls=False)
+                            spec = SpeculativeGeneration(
+                                selector,
+                                spec_context,
+                                step_input_estimate=context_tokens + memory.schema_tokens,
+                                trimmed_messages=trimmed_messages,
+                                sources=sources,
+                            )
+                    completeness = await checker_task
+                except BaseException:
+                    if not checker_task.done():
+                        checker_task.cancel()
+                    with suppress(asyncio.CancelledError, BaseException):
+                        await checker_task
+                    if spec is not None:
+                        await spec.cancel()
+                    raise
+            accepted = numeric.accepted and completeness is not None and completeness.useful and not completeness.check_failed
+            if accepted and spec is not None:
+                self._speculative_generation = spec
+            elif spec is not None:
+                await spec.cancel()
+            confidence = {
+                "calibrated": numeric.calibrated,
+                "signals": numeric.signals,
+                "threshold": numeric.threshold,
+                "reason": completeness.reason if completeness is not None else numeric.reason,
+                "relevance_accepted": numeric.accepted,
+                "complete": completeness.useful if completeness is not None else None,
+                "check_failed": completeness.check_failed if completeness is not None else False,
+            }
+            retrieval_queries = used_queries
         else:
-            retrieval = await service._evidence_pipeline.retrieve(eval_question, extra_queries=queries, **kwargs)
-        matches = retrieval.result.matches
-        evidence = service._evidence_pipeline.evidence(matches)
-        sources = [{key: item[key] for key in ("number", "chunk_id", "category", "section_path")} for item in evidence]
-        snapshot = [{**item, "answer": match.chunk.answer} for item, match in zip(evidence, matches)][
-            : service._settings.observation_snapshot_limit
-        ]
-        if not retrieval.confidence["calibrated"]:
+            await self._cancel_speculative_gather()
+            if pre_split is not None:
+                token = PRE_SPLIT_QUERIES.set(pre_split)
+                try:
+                    retrieval = await pipeline.retrieve(eval_question, extra_queries=queries, **kwargs)
+                finally:
+                    PRE_SPLIT_QUERIES.reset(token)
+            else:
+                retrieval = await pipeline.retrieve(eval_question, extra_queries=queries, **kwargs)
+            matches = retrieval.result.matches
+            evidence = pipeline.evidence(matches)
+            sources = [{key: item[key] for key in ("number", "chunk_id", "category", "section_path")} for item in evidence]
+            snapshot = [{**item, "answer": match.chunk.answer} for item, match in zip(evidence, matches)][
+                : service._settings.observation_snapshot_limit
+            ]
+            accepted = retrieval.result.confident
+            confidence = retrieval.confidence
+            retrieval_queries = retrieval.queries
+        if not confidence["calibrated"]:
             logger.warning(
                 "evidence gate uncalibrated conversation=%s reason=%s",
                 conversation_id,
-                retrieval.confidence["reason"],
+                confidence["reason"],
             )
         return {
-            "queries": retrieval.queries,
+            "queries": retrieval_queries,
             "evidence": evidence,
             "sources": sources,
             "retrieved_chunks": snapshot,
-            "confident": retrieval.result.confident,
-            "evidence_confidence": retrieval.confidence,
+            "confident": accepted,
+            "evidence_confidence": confidence,
         }
 
     async def _policy_queries(
@@ -597,7 +921,11 @@ class TurnNodes:
             retrieved_chunks=state.get("retrieved_chunks"),
         )
         writer = get_stream_writer()
-        if state["route"] not in {"business", "knowledge", "order_knowledge"} or state["route"] in {"knowledge", "order_knowledge"} and not state.get("confident", False):
+        if (
+            state.get("cache_hit")
+            or state["route"] not in {"business", "knowledge", "order_knowledge"}
+            or (state["route"] in {"knowledge", "order_knowledge"} and not state.get("confident", False))
+        ):
             writer({"name": "token", "data": {"content": answer}})
         done = build_done_event(
             turn,
@@ -608,7 +936,14 @@ class TurnNodes:
             input_tokens_estimate=state.get("input_tokens_estimate"),
             trimmed_messages=state.get("trimmed_messages"),
         )
-        writer({"name": "done", "data": {**done.data, "suggested_actions": actions, "related_order_id": order_id}})
+        done_payload: dict[str, object] = {
+            **done.data,
+            "suggested_actions": actions,
+            "related_order_id": order_id,
+        }
+        if state.get("cache_hit"):
+            done_payload["cache_hit"] = True
+        writer({"name": "done", "data": done_payload})
         tags = {"db_message_id": message_id, "turn_message_id": state["user_message_id"]}
         return {
             "message_id": message_id,
@@ -649,6 +984,8 @@ def _enrich_trace_for_persistence(
 
 
 def after_route(state: dict[str, Any]) -> str:
+    if state.get("routing_decision") == "cached_hit":
+        return "cached_answer"
     if state["route"] == "business" and state.get("routing_decision") == "select_order":
         return "select_order"
     return state["route"]
