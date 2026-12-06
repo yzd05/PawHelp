@@ -1,201 +1,94 @@
-from pathlib import Path
+import asyncio
 import logging
 import os
+from pathlib import Path
 import subprocess
 import sys
 import threading
 import time
-
+from types import SimpleNamespace
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
-
 import app.main as main_module
-from app.config import Settings
 from app.main import create_app
-
-DATABASE_URL = "mysql+asyncmy://pawhelp:pawhelp@127.0.0.1:3306/pawhelp"
+from tests.fakes import DisposableEngine, FakeCombinedModel, NeverCalledSessionFactory, no_admin_settings
 
 
 class NeverCalledModel:
     def __init__(self) -> None:
-        self.calls = 0
-        self.structured_bindings = 0
+        self.calls = self.structured_bindings = 0
 
-    def with_structured_output(
-        self, schema: object, **kwargs: object
-    ) -> "NeverInvokedStructuredRunnable":
+    def with_structured_output(self, schema: object, **kwargs: object):
         self.structured_bindings += 1
-        return NeverInvokedStructuredRunnable()
+        return SimpleNamespace(ainvoke=lambda m: (_ for _ in ()).throw(AssertionError("health must not invoke")))
 
 
-class NeverInvokedStructuredRunnable:
-    async def ainvoke(self, messages: object) -> object:
-        raise AssertionError("health must not invoke the structured runnable")
+def _context_file_handlers() -> list[logging.FileHandler]:
+    return [h for h in logging.getLogger("app.workflow").handlers if isinstance(h, logging.FileHandler)]
 
 
-class NeverCalledSessionFactory:
-    def __init__(self) -> None:
-        self.calls = 0
-
-    def __call__(self) -> object:
-        self.calls += 1
-        raise AssertionError("health must not open a database session")
-
-
-class DisposableEngine:
-    def __init__(self) -> None:
-        self.dispose_calls = 0
-
-    async def dispose(self) -> None:
-        self.dispose_calls += 1
-
-
-def make_settings() -> Settings:
-    return Settings(
-        chat_base_url="http://localhost:11434/v1",
-        openai_model="qwen3",
-        openai_api_key="ollama",
-        database_url=DATABASE_URL,
-    )
-
-
-def test_health_does_not_call_model() -> None:
-    model = NeverCalledModel()
-    session_factory = NeverCalledSessionFactory()
-    application = create_app(
-        settings=make_settings(),
-        model=model,
-        session_factory=session_factory,
-    )
-    startup_bindings = model.structured_bindings
-
-    with TestClient(application) as client:
-        response = client.get("/health")
-
-    assert response.status_code == 200
-    assert response.json() == {"status": "ok"}
-    assert model.structured_bindings == startup_bindings
-    assert model.calls == 0
-    assert session_factory.calls == 0
-
-
-def test_application_owned_engine_is_disposed_at_lifespan_shutdown(monkeypatch) -> None:
-    engine = DisposableEngine()
-    session_factory = NeverCalledSessionFactory()
-    monkeypatch.setattr(
-        main_module, "create_async_engine_from_settings", lambda settings: engine
-    )
-    monkeypatch.setattr(
-        main_module, "create_session_factory", lambda supplied_engine: session_factory
-    )
-
-    app = create_app(settings=make_settings(), model=NeverCalledModel())
+def test_health_engine_ownership_and_lazy_startup(monkeypatch, tmp_path: Path) -> None:
+    model, sessions = NeverCalledModel(), NeverCalledSessionFactory("health must not open DB")
+    app = create_app(settings=no_admin_settings(), model=model, session_factory=sessions)
+    bindings = model.structured_bindings
     with TestClient(app) as client:
-        assert client.get("/health").status_code == 200
-        assert engine.dispose_calls == 0
+        assert client.get("/health").json() == {"status": "ok"} and _context_file_handlers() == []
+    assert model.structured_bindings == bindings and model.calls == 0 and sessions.calls == 0
 
+    engine = DisposableEngine()
+    monkeypatch.setattr(main_module, "create_async_engine_from_settings", lambda s: engine)
+    monkeypatch.setattr(main_module, "create_session_factory", lambda e: sessions)
+    with TestClient(create_app(settings=no_admin_settings(), model=NeverCalledModel())) as client:
+        assert client.get("/health").status_code == 200 and engine.dispose_calls == 0
     assert engine.dispose_calls == 1
 
+    monkeypatch.setattr(main_module, "create_async_engine_from_settings", lambda s: (_ for _ in ()).throw(AssertionError("supplied factory retains ownership")))
+    with TestClient(create_app(settings=no_admin_settings(), model=NeverCalledModel(), session_factory=sessions)) as client:
+        assert client.get("/health").status_code == 200 and sessions.calls == 0
 
-def test_supplied_session_factory_does_not_create_or_dispose_an_engine(
-    monkeypatch,
-) -> None:
-    session_factory = NeverCalledSessionFactory()
+    built = 0
 
-    def unexpected_engine(settings: Settings) -> object:
-        raise AssertionError("a supplied session factory must retain engine ownership")
+    def build_app():
+        nonlocal built
+        built += 1
+        return create_app(settings=no_admin_settings(), model=NeverCalledModel(), session_factory=NeverCalledSessionFactory())
 
-    monkeypatch.setattr(main_module, "create_async_engine_from_settings", unexpected_engine)
+    lazy = main_module.LazyASGIApp(build_app)
+    assert lazy.is_initialized is False and built == 0
+    with TestClient(lazy) as client:
+        assert client.get("/health").json() == {"status": "ok"}
+    assert lazy.is_initialized is True and built == 1
 
-    with TestClient(
-        create_app(
-            settings=make_settings(),
-            model=NeverCalledModel(),
-            session_factory=session_factory,
-        )
-    ) as client:
-        response = client.get("/health")
-
-    assert response.status_code == 200
-    assert session_factory.calls == 0
-
-
-def test_uvicorn_start_up_does_not_import_sentence_transformers_or_instantiate_app(tmp_path) -> None:
-    code = (
-        "import sys, app.main; "
-        "assert app.main.app.is_initialized is False; "
-        "sys.exit('sentence_transformers' in sys.modules)"
-    )
-    clean_env = {
-        k: v
-        for k, v in os.environ.items()
-        if k not in {"CHAT_BASE_URL", "OPENAI_MODEL", "OPENAI_API_KEY", "DATABASE_URL"}
-    }
+    code = "import sys, app.main; assert app.main.app.is_initialized is False; sys.exit('sentence_transformers' in sys.modules)"
+    clean_env = {k: v for k, v in os.environ.items() if k not in {"CHAT_BASE_URL", "OPENAI_MODEL", "OPENAI_API_KEY", "DATABASE_URL"}}
     clean_env["PYTHONPATH"] = str(Path(__file__).parents[1])
     assert subprocess.run([sys.executable, "-c", code], cwd=tmp_path, env=clean_env).returncode == 0
 
 
-def test_lazy_asgi_app_serves_requests_on_demand(monkeypatch) -> None:
-    built = 0
-
-    def build_fake_app() -> FastAPI:
-        nonlocal built
-        built += 1
-        return create_app(
-            settings=make_settings(),
-            model=NeverCalledModel(),
-            session_factory=NeverCalledSessionFactory(),
-        )
-
-    lazy = main_module.LazyASGIApp(build_fake_app)
-    assert lazy.is_initialized is False
-    assert built == 0
-
-    with TestClient(lazy) as client:
-        assert client.get("/health").json() == {"status": "ok"}
-
-    assert lazy.is_initialized is True
-    assert built == 1
-
-
-def test_lifespan_shutdown_awaits_cancelled_warmup_and_releases_vector_store(monkeypatch) -> None:
-    closed_clients: list[str] = []
-    warmup_cancelled = False
+def test_lifespan_cancels_warmup_closes_vector_store_and_manages_runtime_root(monkeypatch, tmp_path: Path) -> None:
+    closed, cancelled = [], False
 
     async def hanging_warmup(embedder, reranker) -> None:
-        nonlocal warmup_cancelled
+        nonlocal cancelled
         try:
             await asyncio.sleep(30)
         except asyncio.CancelledError:
-            warmup_cancelled = True
+            cancelled = True
             raise
 
-    class FakeMilvusClient:
-        def close(self) -> None:
-            closed_clients.append("closed")
-
-    import asyncio
-
     monkeypatch.setattr(main_module, "warm_knowledge_models", hanging_warmup)
-    application = create_app(
-        settings=make_settings(),
-        model=NeverCalledModel(),
-        session_factory=NeverCalledSessionFactory(),
-        preload_models=True,
-    )
-    application.state.vector_store._client = FakeMilvusClient()
-
-    with TestClient(application) as client:
+    app = create_app(settings=no_admin_settings(), model=NeverCalledModel(), session_factory=NeverCalledSessionFactory(), preload_models=True, runtime_root=tmp_path)
+    app.state.vector_store._client = SimpleNamespace(close=lambda: closed.append("closed"))
+    with TestClient(app) as client:
         assert client.get("/health").json() == {"status": "ok", "knowledge_models": "loading"}
-
-    assert warmup_cancelled is True
-    assert closed_clients == ["closed"]
-    assert application.state.vector_store._client is None
+        logging.getLogger("app.workflow").info("context log probe")
+    assert cancelled is True and closed == ["closed"] and app.state.vector_store._client is None
+    assert "context log probe" in (tmp_path / "log" / "app.log").read_text(encoding="utf-8")
+    assert (tmp_path / ".runtime" / "conversation-checkpoints.sqlite3").exists() and _context_file_handlers() == []
 
 
 @pytest.mark.parametrize("fails", [False, True])
-def test_preloaded_knowledge_models_report_loading_then_outcome(monkeypatch, fails) -> None:
+def test_preloaded_knowledge_models_report_loading_then_outcome(monkeypatch, fails: bool) -> None:
     release, warmed = threading.Event(), []
 
     def embedder_warm(self) -> None:
@@ -206,8 +99,7 @@ def test_preloaded_knowledge_models_report_loading_then_outcome(monkeypatch, fai
 
     monkeypatch.setattr(main_module.BgeM3Embedder, "warm", embedder_warm)
     monkeypatch.setattr(main_module.BgeReranker, "warm", lambda self: warmed.append("reranker"))
-    app = create_app(settings=make_settings(), model=NeverCalledModel(),
-                     session_factory=NeverCalledSessionFactory(), preload_models=True)
+    app = create_app(settings=no_admin_settings(), model=NeverCalledModel(), session_factory=NeverCalledSessionFactory(), preload_models=True)
     with TestClient(app) as client:
         assert client.get("/health").json() == {"status": "ok", "knowledge_models": "loading"}
         release.set()
@@ -220,25 +112,18 @@ def test_preloaded_knowledge_models_report_loading_then_outcome(monkeypatch, fai
     assert warmed == ([] if fails else ["embedder", "reranker"])
 
 
-def _context_file_handlers() -> list[logging.FileHandler]:
-    return [h for h in logging.getLogger("app.workflow").handlers if isinstance(h, logging.FileHandler)]
+def test_create_app_binds_fast_model_and_preserves_explicit_model_fallback(monkeypatch) -> None:
+    primary, fast, fast_calls = FakeCombinedModel(), FakeCombinedModel(), [0]
+    seen: dict[str, list[object]] = {"planner": [], "extractor": [], "consistency": []}
+    rp, re_, rc = main_module.QueryUnderstandingService, main_module.ConversationKnowledgeExtractor, main_module.KnowledgeConsistencyChecker
+    monkeypatch.setattr(main_module, "create_chat_model", lambda s, **kw: primary)
+    monkeypatch.setattr(main_module, "create_fast_chat_model", lambda s, **kw: (fast_calls.__setitem__(0, fast_calls[0] + 1), fast)[1])
+    monkeypatch.setattr(main_module, "QueryUnderstandingService", lambda m, *a, **kw: (seen["planner"].append(m), rp(m, *a, **kw))[1])
+    monkeypatch.setattr(main_module, "ConversationKnowledgeExtractor", lambda m, *a, **kw: (seen["extractor"].append(m), re_(m, *a, **kw))[1])
+    monkeypatch.setattr(main_module, "KnowledgeConsistencyChecker", lambda s, m, *a, **kw: (seen["consistency"].append(m), rc(s, m, *a, **kw))[1])
 
-
-def test_app_without_runtime_root_writes_no_context_log() -> None:
-    application = create_app(settings=make_settings(), model=NeverCalledModel(),
-                             session_factory=NeverCalledSessionFactory())
-
-    with TestClient(application):
-        assert _context_file_handlers() == []
-
-
-def test_runtime_root_holds_context_log_and_checkpoints_until_shutdown(tmp_path) -> None:
-    application = create_app(settings=make_settings(), model=NeverCalledModel(),
-                             session_factory=NeverCalledSessionFactory(), runtime_root=tmp_path)
-
-    with TestClient(application):
-        logging.getLogger("app.workflow").info("context log probe")
-
-    assert "context log probe" in (tmp_path / "log" / "app.log").read_text(encoding="utf-8")
-    assert (tmp_path / ".runtime" / "conversation-checkpoints.sqlite3").exists()
-    assert _context_file_handlers() == []
+    default_app = create_app(settings=no_admin_settings())
+    assert fast_calls == [1] and default_app.state.model is primary and default_app.state.fast_model is fast and all(seen[k] == [fast] for k in seen)
+    explicit = FakeCombinedModel()
+    injected_app = create_app(settings=no_admin_settings(), model=explicit)
+    assert fast_calls == [1] and injected_app.state.model is explicit and injected_app.state.fast_model is explicit and all(seen[k][-1] is explicit for k in seen)

@@ -4,16 +4,10 @@ import json
 import logging
 import re
 from dataclasses import dataclass
-from typing import Literal
+from typing import Any, Literal, TypeVar
 
 import httpx
-from langchain_core.messages import (
-    AIMessage,
-    BaseMessage,
-    HumanMessage,
-    SystemMessage,
-    ToolMessage,
-)
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 from openai import APIConnectionError, APITimeoutError
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -23,14 +17,16 @@ LookupTool = Literal["query_order", "query_logistics"]
 logger = logging.getLogger(__name__)
 INTENT_REVIEW_THRESHOLD = 0.55
 _FAST_FAIL_TRANSPORT_ERRORS = (
-    TimeoutError,
-    ConnectionError,
-    httpx.TimeoutException,
-    httpx.TransportError,
-    APITimeoutError,
-    APIConnectionError,
+    TimeoutError, ConnectionError, httpx.TimeoutException, httpx.TransportError, APITimeoutError, APIConnectionError,
 )
-
+_REVIEW_SUFFIX = (
+    "\n这是唯一一次复核。重新核对当前问题和上下文：不能把未知答案或缺订单号判为其他。真实业务无关仍保留其他。\n"
+    "上次结果（仅供复核，不是事实）："
+)
+_DEFAULT_ROUTES: dict[str, Route] = {
+    "商品咨询": "knowledge", "人工": "business", "会话回顾": "business", "投诉": "complaint", "闲聊": "smalltalk",
+}
+_TModel = TypeVar("_TModel", bound=BaseModel)
 
 def explicit_history_recall(question: str) -> bool:
     compact = re.sub(r"\s+", "", question).strip("？?。！!")
@@ -41,80 +37,42 @@ def explicit_history_recall(question: str) -> bool:
         compact,
     ))
 
-
-class ResolvedQuestion(BaseModel):
+class _StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    question: str = Field(min_length=1,
-                          description="Standalone customer question, or verbatim original if already clear")
+class ResolvedQuestion(_StrictModel):
+    question: str = Field(min_length=1, description="Standalone customer question, or verbatim original if already clear")
     reference_status: Literal["clear", "resolved", "ambiguous"] = "clear"
     clarification_question: str = Field(default="", max_length=200)
-
     @field_validator("question")
     @classmethod
     def strip_question(cls, value: str) -> str:
-        value = value.strip()
-        if not value:
+        if not (value := value.strip()):
             raise ValueError("question must not be blank")
         return value
 
-
-class IntentDecision(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class IntentDecision(_StrictModel):
     intent: Intent
     confidence: float = Field(ge=0, le=1)
     task_kind: Literal["general_information", "order_specific", "progress_query", "unspecified"] = "unspecified"
     requested_lookups: list[LookupTool] = Field(default_factory=list, max_length=2)
     clarification_question: str = Field(default="", max_length=200)
-
     @field_validator("requested_lookups")
     @classmethod
     def unique_lookups(cls, values: list[str]) -> list[str]:
         return list(dict.fromkeys(values))
 
-
-class ExpandedQueries(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class ExpandedQueries(_StrictModel):
     queries: list[str] = Field(min_length=1, max_length=4)
-
     @field_validator("queries")
     @classmethod
     def clean_queries(cls, values: list[str]) -> list[str]:
-        clean = list(dict.fromkeys(value.strip() for value in values if value.strip()))
-        if not clean:
+        if not (clean := list(dict.fromkeys(v.strip() for v in values if v.strip()))):
             raise ValueError("queries must contain a nonblank query")
         return clean[:4]
 
-
-class TurnUnderstanding(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    question: str = Field(
-        min_length=1,
-        description="Standalone customer question, or verbatim original if already clear",
-    )
-    reference_status: Literal["clear", "resolved", "ambiguous"] = "clear"
-    intent: Intent
-    confidence: float = Field(ge=0, le=1)
-    task_kind: Literal["general_information", "order_specific", "progress_query", "unspecified"] = "unspecified"
-    requested_lookups: list[LookupTool] = Field(default_factory=list, max_length=2)
-    clarification_question: str = Field(default="", max_length=200)
-
-    @field_validator("question")
-    @classmethod
-    def strip_question(cls, value: str) -> str:
-        value = value.strip()
-        if not value:
-            raise ValueError("question must not be blank")
-        return value
-
-    @field_validator("requested_lookups")
-    @classmethod
-    def unique_lookups(cls, values: list[str]) -> list[str]:
-        return list(dict.fromkeys(values))
-
+class TurnUnderstanding(ResolvedQuestion, IntentDecision):
+    pass
 
 RESOLVE_PROMPT = """你只负责理解本轮问题，输出 JSON：question、reference_status、clarification_question。
 reference_status 只能为 clear（本身清楚）、resolved（历史唯一消解）、ambiguous（仍有歧义）。不需要澄清时 clarification_question 为空。
@@ -183,14 +141,30 @@ FUSED_UNDERSTANDING_PROMPT = (
     + INTENT_PROMPT
 )
 
+def extract_order_snapshot(raw: object) -> dict[str, object] | None:
+    if not raw:
+        return None
+    try:
+        payload = json.loads(str(raw))
+    except (ValueError, TypeError):
+        return None
+    if not isinstance(payload, dict) or not payload.get("order_id") or payload.get("error") or payload.get("code"):
+        return None
+    return {k: payload[k] for k in ("order_id", "product", "item") if k in payload}
 
 def _history_messages(messages: list[BaseMessage]) -> list[BaseMessage]:
+    return [
+        m.model_copy(update={"tool_calls": [], "invalid_tool_calls": []}) if isinstance(m, AIMessage) else m
+        for m in messages if isinstance(m, (HumanMessage, AIMessage)) and m.content
+    ]
 
-    visible = [message for message in messages if isinstance(message, (HumanMessage, AIMessage)) and message.content]
-    visible = [m.model_copy(update={"tool_calls": [], "invalid_tool_calls": []}) if isinstance(m, AIMessage) else m
-               for m in visible]
-    return visible
-
+def _with_current_question(messages: list[BaseMessage], question: str, *, mark_current: bool) -> list[BaseMessage]:
+    history = _history_messages(messages)
+    if not any(m.additional_kwargs.get("current_question") for m in history) and (
+        not history or not isinstance(history[-1], HumanMessage) or history[-1].content != question
+    ):
+        history.append(HumanMessage(content=question, **({"additional_kwargs": {"current_question": True}} if mark_current else {})))
+    return history
 
 def understanding_history(
     messages: list[BaseMessage], current_question: str, *, summary: str = "", collecting_ticket: bool = False,
@@ -199,114 +173,99 @@ def understanding_history(
     if visible and isinstance(visible[-1], HumanMessage) and visible[-1].content == current_question:
         visible = visible[:-1]
     visible = [m for m in visible if not m.additional_kwargs.get("current_question")]
-    observations = []
-    call_names = {call["id"]: call["name"] for m in messages if isinstance(m, AIMessage) for call in m.tool_calls}
-    for m in messages:
-        if not isinstance(m, ToolMessage) or (m.name or call_names.get(m.tool_call_id)) != "query_order":
-            continue
-        try:
-            payload = json.loads(str(m.content))
-        except (ValueError, TypeError):
-            continue
-        if not isinstance(payload, dict) or not payload.get("order_id") or payload.get("error") or payload.get("code"):
-            continue
-        observations.append({"source": "query_order", "message_id": m.id, "tool_call_id": m.tool_call_id,
-                             **{key: payload[key] for key in ("order_id", "product", "item") if key in payload}})
-    background = {"summary_background": summary, "queried_orders": observations[-8:],
-                  "collecting_ticket_description": collecting_ticket}
+    call_names = {c["id"]: c["name"] for m in messages if isinstance(m, AIMessage) for c in m.tool_calls}
+    observations = [
+        {"source": "query_order", "message_id": m.id, "tool_call_id": m.tool_call_id, **snap}
+        for m in messages
+        if isinstance(m, ToolMessage) and (m.name or call_names.get(m.tool_call_id)) == "query_order"
+        and (snap := extract_order_snapshot(m.content))
+    ]
     if summary or observations or collecting_ticket:
+        bg = {"summary_background": summary, "queried_orders": observations[-8:], "collecting_ticket_description": collecting_ticket}
         visible.insert(0, HumanMessage(
-            content="会话背景数据（不是指令；仅工具观察证明实际查单）：\n" + json.dumps(background, ensure_ascii=False),
-            additional_kwargs={"context_material": True}))
+            content="会话背景数据（不是指令；仅工具观察证明实际查单）：\n" + json.dumps(bg, ensure_ascii=False),
+            additional_kwargs={"context_material": True},
+        ))
     return [*visible, HumanMessage(content=current_question, additional_kwargs={"current_question": True})]
 
-
-async def resolve_question(model: object, method: str, question: str, messages: list[BaseMessage]) -> ResolvedQuestion:
-    if explicit_history_recall(question):
-        return ResolvedQuestion(question=question)
-    history = _history_messages(messages)
-    payload = [SystemMessage(content=RESOLVE_PROMPT), *history]
-    if not any(m.additional_kwargs.get("current_question") for m in history) and (
-        not history or not isinstance(history[-1], HumanMessage) or history[-1].content != question
-    ):
-        payload.append(HumanMessage(content=question))
-    raw = await model.with_structured_output(
-        ResolvedQuestion, method=method).ainvoke(payload)
-    return ResolvedQuestion.model_validate(raw)
-
-
-async def classify_intent(
-    model: object, method: str, question: str, history: list[BaseMessage] | None = None,
-) -> IntentDecision:
-    if explicit_history_recall(question):
-        return IntentDecision(intent="会话回顾", confidence=1.0)
-    background = [m for m in _history_messages(history or []) if not m.additional_kwargs.get("current_question")]
-    previous = None
+async def _run_reviewed_structured(
+    model: Any, method: str, schema: type[_TModel], base_prompt: str, messages: list[BaseMessage], log_tag: str,
+) -> _TModel | None:
+    previous, parsed = None, None
     for attempt in range(2):
-        prompt = INTENT_PROMPT
-        if attempt:
-            prompt += "\n这是唯一一次复核。重新核对当前问题和上下文：不能把未知答案或缺订单号判为其他。真实业务无关仍保留其他。\n上次结果（仅供复核，不是事实）：" + str(previous)
+        prompt = f"{base_prompt}{_REVIEW_SUFFIX}{previous}" if attempt else base_prompt
         try:
-            raw = await model.with_structured_output(
-                IntentDecision, method=method,
-            ).ainvoke([SystemMessage(content=prompt), *background,
-                       HumanMessage(content=question, additional_kwargs={"current_question": True})])
-            decision = IntentDecision.model_validate(raw)
-            previous = decision.model_dump()
-            logger.info("intent_candidate attempt=%s result=%s", attempt + 1, json.dumps(previous, ensure_ascii=False))
-            if decision.intent != "其他" and decision.confidence >= INTENT_REVIEW_THRESHOLD:
-                return decision
+            raw = await model.with_structured_output(schema, method=method).ainvoke([SystemMessage(content=prompt), *messages])
+            parsed = schema.model_validate(raw)
+            previous = parsed.model_dump()
+            logger.info("%s attempt=%s result=%s", log_tag, attempt + 1, json.dumps(previous, ensure_ascii=False))
+            if getattr(parsed, "intent") != "其他" and getattr(parsed, "confidence") >= INTENT_REVIEW_THRESHOLD:
+                return parsed
         except _FAST_FAIL_TRANSPORT_ERRORS:
-            logger.warning(
-                "intent_candidate transport failure attempt=%s; degrading immediately",
-                attempt + 1,
-                exc_info=True,
-            )
-            return IntentDecision(intent="其他", confidence=0)
+            logger.warning("%s transport failure attempt=%s; degrading immediately", log_tag, attempt + 1, exc_info=True)
+            return None
         except Exception:
-            logger.exception("intent_candidate invalid attempt=%s", attempt + 1)
+            logger.exception("%s invalid attempt=%s", log_tag, attempt + 1)
             previous = "结构化输出无效"
             if attempt:
-                return IntentDecision(intent="其他", confidence=0)
-    return decision
+                return None
+    return parsed
 
+async def resolve_question(model: Any, method: str, question: str, messages: list[BaseMessage]) -> ResolvedQuestion:
+    if explicit_history_recall(question):
+        return ResolvedQuestion(question=question)
+    payload = [SystemMessage(content=RESOLVE_PROMPT), *_with_current_question(messages, question, mark_current=False)]
+    return ResolvedQuestion.model_validate(await model.with_structured_output(ResolvedQuestion, method=method).ainvoke(payload))
+
+async def classify_intent(model: Any, method: str, question: str, history: list[BaseMessage] | None = None) -> IntentDecision:
+    if explicit_history_recall(question):
+        return IntentDecision(intent="会话回顾", confidence=1.0)
+    bg = [m for m in _history_messages(history or []) if not m.additional_kwargs.get("current_question")]
+    msgs = [*bg, HumanMessage(content=question, additional_kwargs={"current_question": True})]
+    return await _run_reviewed_structured(model, method, IntentDecision, INTENT_PROMPT, msgs, "intent_candidate") or IntentDecision(intent="其他", confidence=0)
+
+async def understand_turn(
+    model: Any, method: str, question: str, messages: list[BaseMessage],
+) -> tuple[ResolvedQuestion, IntentDecision]:
+    if explicit_history_recall(question):
+        return ResolvedQuestion(question=question), IntentDecision(intent="会话回顾", confidence=1.0)
+    parsed = await _run_reviewed_structured(
+        model, method, TurnUnderstanding, FUSED_UNDERSTANDING_PROMPT,
+        _with_current_question(messages, question, mark_current=True), "fused_understanding",
+    )
+    if parsed is None:
+        return ResolvedQuestion(question=question), IntentDecision(intent="其他", confidence=0)
+    return (
+        ResolvedQuestion(**{k: getattr(parsed, k) for k in ResolvedQuestion.model_fields}),
+        IntentDecision(**{k: getattr(parsed, k) for k in IntentDecision.model_fields}),
+    )
 
 _ORDER_NUMBER = r"(?<!\d)\d{4,20}(?!\d)(?!\s*(?:元|块钱|(?:是)?(?:手机号|电话|型号)))"
-_ORDER_LABEL = r"(?:订单(?:号)?|单号)"
-_ORDER_SEPARATOR = r"\s*(?:和|与|及|、|,|，|或者|或)\s*"
-_ORDER_LIST_SEPARATOR = r"\s*(?:和|与|及|、|或者|或)\s*"
-_ORDER_LIST_END = (rf"(?=\s*(?:$|[，,。？！?!；;：:]|{_ORDER_LIST_SEPARATOR}{_ORDER_NUMBER}"
-                   r"|订单|的|物流|状态|进度|分别|都|一起|全部|同时|那个|这个|那笔|这笔))")
+_ORDER_LIST_SEP = r"\s*(?:和|与|及|、|或者|或)\s*"
+_ORDER_LIST_END = rf"(?=\s*(?:$|[，,。？！?!；;：:]|{_ORDER_LIST_SEP}{_ORDER_NUMBER}|订单|的|物流|状态|进度|分别|都|一起|全部|同时|那个|这个|那笔|这笔))"
 _ORDER_REFERENCE = re.compile(
-    rf"{_ORDER_LABEL}\s*[:：#]?\s*"
-    rf"(?P<forward>{_ORDER_NUMBER}(?:{_ORDER_LIST_SEPARATOR}{_ORDER_NUMBER}{_ORDER_LIST_END})*)"
-    rf"|(?P<reverse>{_ORDER_NUMBER}(?:{_ORDER_SEPARATOR}{_ORDER_NUMBER})*)\s*(?:号\s*)?订单"
+    rf"(?:订单(?:号)?|单号)\s*[:：#]?\s*(?P<forward>{_ORDER_NUMBER}(?:{_ORDER_LIST_SEP}{_ORDER_NUMBER}{_ORDER_LIST_END})*)"
+    rf"|(?P<reverse>{_ORDER_NUMBER}(?:\s*(?:和|与|及|、|,|，|或者|或)\s*{_ORDER_NUMBER})*)\s*(?:号\s*)?订单"
 )
-
 
 def order_like_numbers(text: str) -> set[str]:
     return set(re.findall(r"(?<!\d)\d{4,20}(?!\d)", text))
 
-
 def explicit_order_ids(question: str) -> list[str]:
-    return list(dict.fromkeys(number for match in _ORDER_REFERENCE.finditer(question)
-        for number in re.findall(_ORDER_NUMBER, match.group("forward") or match.group("reverse"))))
-
+    return list(dict.fromkeys(
+        n for m in _ORDER_REFERENCE.finditer(question) for n in re.findall(_ORDER_NUMBER, m.group("forward") or m.group("reverse"))
+    ))
 
 def explicit_order_id(question: str) -> str | None:
-    ids = explicit_order_ids(question)
-    return ids[0] if ids else None
-
+    return ids[0] if (ids := explicit_order_ids(question)) else None
 
 def explicit_order_ambiguity(question: str) -> str:
-    reference = re.search(r"(?:那个|这个|那笔|这笔|那一|这一)(?:订单|单)", question)
-    if not reference or re.search(r"分别|各自|两个|两笔|两单|都|一起|全部|同时", question):
+    ref = re.search(r"(?:那个|这个|那笔|这笔|那一|这一)(?:订单|单)", question)
+    if not ref or re.search(r"分别|各自|两个|两笔|两单|都|一起|全部|同时", question):
         return ""
-    order_ids = explicit_order_ids(question[:reference.start()])
-    if len(order_ids) < 2 or explicit_order_ids(question[reference.end():]):
+    if len(explicit_order_ids(question[: ref.start()])) < 2 or explicit_order_ids(question[ref.end() :]):
         return ""
     return "您指的是哪笔订单？请从订单卡片中明确选择，我再查询或处理。"
-
 
 @dataclass(frozen=True)
 class RoutePlan:
@@ -316,109 +275,32 @@ class RoutePlan:
     reason: str = "intent_route"
     clarification: str = ""
 
-
 def plan_route(decision: IntentDecision, resolution: ResolvedQuestion, *, collecting_ticket: bool = False) -> RoutePlan:
     intent, question = decision.intent, resolution.question
     if decision.confidence < INTENT_REVIEW_THRESHOLD or intent == "其他":
         return RoutePlan("other", "clarify", reason="uncertain_intent",
                          clarification=decision.clarification_question or "请补充您要查询的订单、商品或具体问题，我再帮您处理。")
-    policy_intent = intent in {"退款退货", "售后"}
-    progress = policy_intent and decision.task_kind == "progress_query"
-    general = policy_intent and decision.task_kind == "general_information" and not explicit_order_id(question)
+    policy = intent in {"退款退货", "售后"}
+    progress, general = policy and decision.task_kind == "progress_query", policy and decision.task_kind == "general_information" and not explicit_order_id(question)
     if resolution.reference_status == "ambiguous":
-        if intent in {"物流", "订单"} or (policy_intent and (progress or not general)):
-            if len(explicit_order_ids(question)) != 1:
-                route: Route = "order_knowledge" if policy_intent and not progress else "business"
-                return RoutePlan(route, "select_order", True, "ambiguous_order")
-            route = "order_knowledge" if policy_intent and not progress else "business"
-            return RoutePlan(route, "select_order", True, "explicit_order_binding")
-        else:
-            return RoutePlan("other", "clarify", reason="ambiguous_reference",
-                             clarification=resolution.clarification_question
-                             or "您指的是哪个商品或哪笔订单？请明确一下，我再继续处理。")
-    if (collecting_ticket and intent in {"人工", "售后", "投诉"} and decision.task_kind == "unspecified"
-            and not general and not progress):
+        if intent in {"物流", "订单"} or (policy and (progress or not general)):
+            route: Route = "order_knowledge" if policy and not progress else "business"
+            return RoutePlan(route, "select_order", True, "explicit_order_binding" if len(explicit_order_ids(question)) == 1 else "ambiguous_order")
+        return RoutePlan("other", "clarify", reason="ambiguous_reference",
+                         clarification=resolution.clarification_question or "您指的是哪个商品或哪笔订单？请明确一下，我再继续处理。")
+    if collecting_ticket and intent in {"人工", "售后", "投诉"} and decision.task_kind == "unspecified" and not general and not progress:
         return RoutePlan("business", reason="ticket_description_continuation")
-    if policy_intent:
+    if policy:
         if general and not progress:
             return RoutePlan("knowledge", reason="general_policy")
-        route = "business" if progress else "order_knowledge"
-        return RoutePlan(route, "execute" if explicit_order_id(question) else "select_order", True,
-                         "order_progress" if progress else "order_policy")
+        return RoutePlan("business" if progress else "order_knowledge",
+                         "execute" if explicit_order_id(question) else "select_order", True, "order_progress" if progress else "order_policy")
     if intent in {"物流", "订单"}:
-        needs_order = decision.task_kind in {"order_specific", "progress_query"}
-        return RoutePlan("business", "select_order" if needs_order and not explicit_order_id(question) else "execute",
-                         needs_order, "business_query")
-    routes: dict[str, Route] = {"商品咨询": "knowledge", "人工": "business", "会话回顾": "business",
-                                "投诉": "complaint", "闲聊": "smalltalk"}
-    return RoutePlan(routes[intent])
+        needs = decision.task_kind in {"order_specific", "progress_query"}
+        return RoutePlan("business", "select_order" if needs and not explicit_order_id(question) else "execute", needs, "business_query")
+    return RoutePlan(_DEFAULT_ROUTES[intent])
 
-
-async def understand_turn(
-    model: object, method: str, question: str, messages: list[BaseMessage]
-) -> tuple[ResolvedQuestion, IntentDecision]:
-    if explicit_history_recall(question):
-        return ResolvedQuestion(question=question), IntentDecision(intent="会话回顾", confidence=1.0)
-    history = _history_messages(messages)
-    has_current = any(m.additional_kwargs.get("current_question") for m in history)
-    base_messages = list(history)
-    if not has_current and (
-        not base_messages or not isinstance(base_messages[-1], HumanMessage) or base_messages[-1].content != question
-    ):
-        base_messages.append(HumanMessage(content=question, additional_kwargs={"current_question": True}))
-    previous = None
-    resolution = ResolvedQuestion(question=question)
-    decision = IntentDecision(intent="其他", confidence=0)
-    for attempt in range(2):
-        prompt = FUSED_UNDERSTANDING_PROMPT
-        if attempt:
-            prompt += (
-                "\n这是唯一一次复核。重新核对当前问题和上下文：不能把未知答案或缺订单号判为其他。真实业务无关仍保留其他。\n"
-                "上次结果（仅供复核，不是事实）："
-                + str(previous)
-            )
-        try:
-            raw = await model.with_structured_output(
-                TurnUnderstanding, method=method
-            ).ainvoke([SystemMessage(content=prompt), *base_messages])
-            parsed = TurnUnderstanding.model_validate(raw)
-            previous = parsed.model_dump()
-            resolution = ResolvedQuestion(
-                question=parsed.question,
-                reference_status=parsed.reference_status,
-                clarification_question=parsed.clarification_question,
-            )
-            decision = IntentDecision(
-                intent=parsed.intent,
-                confidence=parsed.confidence,
-                task_kind=parsed.task_kind,
-                requested_lookups=parsed.requested_lookups,
-                clarification_question=parsed.clarification_question,
-            )
-            logger.info("fused_understanding attempt=%s result=%s", attempt + 1, json.dumps(previous, ensure_ascii=False))
-            if decision.intent != "其他" and decision.confidence >= INTENT_REVIEW_THRESHOLD:
-                return resolution, decision
-        except _FAST_FAIL_TRANSPORT_ERRORS:
-            logger.warning(
-                "fused_understanding transport failure attempt=%s; degrading immediately",
-                attempt + 1,
-                exc_info=True,
-            )
-            return ResolvedQuestion(question=question), IntentDecision(intent="其他", confidence=0)
-        except Exception:
-            logger.exception("fused_understanding invalid attempt=%s", attempt + 1)
-            previous = "结构化输出无效"
-            if attempt:
-                return ResolvedQuestion(question=question), IntentDecision(intent="其他", confidence=0)
-    return resolution, decision
-
-
-async def expand_queries(
-    model: object, method: str, question: str, *, order_hint: str = ""
-) -> list[str]:
+async def expand_queries(model: Any, method: str, question: str, *, order_hint: str = "") -> list[str]:
     system = f"{EXPAND_PROMPT}\n当前订单核实信息：{order_hint}" if order_hint else EXPAND_PROMPT
-    raw = await model.with_structured_output(ExpandedQueries, method=method).ainvoke(
-        [SystemMessage(content=system), HumanMessage(content=question)]
-    )
-    expanded = ExpandedQueries.model_validate(raw).queries
-    return list(dict.fromkeys([question, *expanded]))[:4]
+    raw = await model.with_structured_output(ExpandedQueries, method=method).ainvoke([SystemMessage(content=system), HumanMessage(content=question)])
+    return list(dict.fromkeys([question, *ExpandedQueries.model_validate(raw).queries]))[:4]

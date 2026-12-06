@@ -1,459 +1,148 @@
 import asyncio
-from collections.abc import Iterable
-from dataclasses import dataclass
 import json
 from pathlib import Path
 from random import Random
 import re
+from typing import NamedTuple
 from uuid import uuid4
-
 from sqlalchemy import delete, select
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-
 from app.config import Settings
-from app.database.models import (
-    Conversation,
-    ConversationSummary,
-    LowConfidenceQuestion,
-    Message,
-    Order,
-    RequestObservation,
-    Shipment,
-    ShipmentEvent,
-    Ticket,
-    ToolAuditLog,
-)
+from app.database.models import Conversation, ConversationSummary, LowConfidenceQuestion, Message, Order, RequestObservation, Shipment, ShipmentEvent, Ticket, ToolAuditLog
 from app.database.session import create_async_engine_from_settings, create_session_factory
 from app.llm import create_chat_model
 from app.repositories.messages import MessageRepository
 from app.schemas import ChatRequest
 from app.workflow.graph import WorkflowChatService
+from scripts._common import ROOT, read_jsonl, require
 
-CASES_PATH = Path(__file__).resolve().parents[1] / "evals" / "tool_call_cases.jsonl"
-_KNOWLEDGE_STEPS = {"knowledge_retrieval", "query_faq"}
-_STATUS_PARAPHRASES = {
-    "accepted": ("accepted", "已揽收", "已接单", "已受理"),
-    "in_transit": ("in_transit", "运输中", "正在运输", "运输途中"),
-    "out_for_delivery": ("out_for_delivery", "派送中", "正在派送"),
-    "delivered": ("delivered", "已签收", "已送达"),
-}
-_LOCATION_PARAPHRASES = {
-    "配送中心": ("配送中心",),
-    "运输途中": ("运输途中", "还在路上", "在路上"),
-    "派送站": ("派送站", "派送站点"),
-    "收货地址": ("收货地址",),
-}
-_UNSUPPORTED_LOGISTICS_CLAIMS = ("退款", "退货", "取消订单", "签收", "丢失", "赔偿")
-_UNSUPPORTED_POLICY_CLAIMS = (
-    "退款",
-    "全额",
-    "赔偿",
-    "邮费",
-    "配送费",
-    "免费",
-    "七天无理由",
-    "七天",
-    "七日",
-    "无理由",
-    "换货",
-    "不符合条件",
-    "无条件",
-    "都能",
-    "任意商品",
-    "包邮",
-    "收费",
-    "费用",
-    "金额",
-    "时效",
-)
-_SHIPPING_FEE_TERMS = ("邮费", "运费", "配送费", "配送费用")
-_SHIPPING_BASIS_TERMS = (
-    "订单金额",
-    "收货地区",
-    "地区",
-    "活动规则",
-    "结算页",
-    "提交订单",
-    "实际运费",
-    "计算",
-)
-_UNSUPPORTED_SHIPPING_CLAIMS = ("免费", "包邮", "固定收费", "统一收费")
-_EXACT_FEE_CLAIM = re.compile(r"\d+(?:\.\d+)?(?:元|块|rmb)", re.IGNORECASE)
-_ETA_UNKNOWN = re.compile(
-    r"(?:无法|不能|暂无|未能|未提供|不知道|不确定).{0,6}(?:预计|预估|确定|提供)?.{0,6}(?:送达|到达|送到)(?:时间)?"
-)
-_ETA_INVENTION = re.compile(
-    r"(?:(?:预计|预估|大概|约|可能).{0,12}(?:送达|到达|能送到|送到)|"
-    r"(?:\d+|一|两|三|四|五|六|七|八|九|十)(?:个)?(?:小时|分钟|天|日).{0,8}(?:送达|到达|能送到|送到)|"
-    r"(?:今天|明天|后天).{0,8}(?:送达|到达|能送到|送到))"
-)
-_STATUS_NEGATION_PREFIX = re.compile(r"(?:尚未|还没|并未|未|没有|没|不在|并非|不是)")
+CASES_PATH, _KNOWLEDGE_STEPS = ROOT / "evals" / "tool_call_cases.jsonl", {"knowledge_retrieval", "query_faq"}
+_STATUS_PARAPHRASES = {"accepted": ("accepted", "已揽收", "已接单", "已受理"), "in_transit": ("in_transit", "运输中", "正在运输", "运输途中"), "out_for_delivery": ("out_for_delivery", "派送中", "正在派送"), "delivered": ("delivered", "已签收", "已送达")}
+_LOCATION_PARAPHRASES = {"配送中心": ("配送中心",), "运输途中": ("运输途中", "还在路上", "在路上"), "派送站": ("派送站", "派送站点"), "收货地址": ("收货地址",)}
+_UNSUPPORTED_LOGISTICS, _UNSUPPORTED_SHIPPING = tuple("退款 退货 取消订单 签收 丢失 赔偿".split()), tuple("免费 包邮 固定收费 统一收费".split())
+_UNSUPPORTED_POLICY = tuple("退款 全额 赔偿 邮费 配送费 免费 七天无理由 七天 七日 无理由 换货 不符合条件 无条件 都能 任意商品 包邮 收费 费用 金额 时效".split())
+_SHIPPING_FEE, _SHIPPING_BASIS = tuple("邮费 运费 配送费 配送费用".split()), tuple("订单金额 收货地区 地区 活动规则 结算页 提交订单 实际运费 计算".split())
+_EXACT_FEE, _NEGATION_PREFIX = re.compile(r"\d+(?:\.\d+)?(?:元|块|rmb)", re.IGNORECASE), r"(?:尚未|还没|并未|未|没有|没|不在|并非|不是)"
+_ETA_UNKNOWN = re.compile(r"(?:无法|不能|暂无|未能|未提供|不知道|不确定).{0,6}(?:预计|预估|确定|提供)?.{0,6}(?:送达|到达|送到)(?:时间)?")
+_ETA_INVENTION = re.compile(r"(?:(?:预计|预估|大概|约|可能).{0,12}(?:送达|到达|能送到|送到)|(?:\d+|一|两|三|四|五|六|七|八|九|十)(?:个)?(?:小时|分钟|天|日).{0,8}(?:送达|到达|能送到|送到)|(?:今天|明天|后天).{0,8}(?:送达|到达|能送到|送到))")
+_CLEANUP_TABLES = (RequestObservation, ToolAuditLog, LowConfidenceQuestion, ConversationSummary, Message, Ticket)
+ScoreResult = NamedTuple("ScoreResult", [("passed", bool), ("classification", str)])
+EvalCase = NamedTuple("EvalCase", [("case_id", str), ("message", str), ("expected_tool", str), ("expected_outcome", str)])
+EvalObservation = NamedTuple("EvalObservation", [("conversation_id", int), ("observed_tool", str | None), ("tool_succeeded", bool), ("answer", str), ("tool_result", str | None), ("terminal_event", str)])
 
+def _norm(s: str) -> str:
+    return "".join(s.casefold().split())
+def _has(s: str, phrases: tuple[str, ...]) -> bool:
+    return any(_norm(p) in s for p in phrases)
+def _matches_have(payload: object, terms: tuple[str, ...]) -> bool:
+    return isinstance(payload, dict) and isinstance(payload.get("matches"), list) and any(isinstance(it, dict) and any(_has(_norm(str(it.get(f, ""))), terms) for f in ("question", "answer", "category")) for it in payload["matches"])
+def has_usable_upstream(settings: Settings) -> bool:
+    return bool(key := settings.openai_api_key.get_secret_value().strip()) and not key.casefold().startswith(("replace-with", "placeholder"))
+def load_cases(path: Path = CASES_PATH) -> list[EvalCase]:
+    return [EvalCase(str(r["id"]), str(r["message"]), str(r["expected_tool"]), str(r["expected_outcome"])) for r in read_jsonl(path)]
 
-@dataclass(frozen=True)
-class ScoreResult:
-
-    passed: bool
-    classification: str
-
-
-@dataclass(frozen=True)
-class EvalCase:
-
-    case_id: str
-    message: str
-    expected_tool: str
-    expected_outcome: str
-
-
-@dataclass(frozen=True)
-class EvalObservation:
-
-    conversation_id: int
-    observed_tool: str | None
-    tool_succeeded: bool
-    answer: str
-    tool_result: str | None
-    terminal_event: str
-
-
-def _normalise(value: str) -> str:
-    return "".join(value.casefold().split())
-
-
-def _contains_any(answer: str, phrases: tuple[str, ...]) -> bool:
-    return any(_normalise(phrase) in answer for phrase in phrases)
-
-
-def _logistics_answer_is_grounded(answer: str, payload: object) -> bool:
-
-    if not isinstance(payload, dict):
+def _logistics_grounded(ans: str, payload: object) -> bool:
+    if not isinstance(payload, dict) or not all(isinstance(payload.get(k), str) and payload.get(k) for k in ("order_id", "status", "location")):
         return False
-    order_id = payload.get("order_id")
-    status = payload.get("status")
-    location = payload.get("location")
-    if not all(isinstance(item, str) and item for item in (order_id, status, location)):
+    oid, status, loc = payload["order_id"], payload["status"], payload["location"]
+    bad = tuple(t for t in _UNSUPPORTED_LOGISTICS if t != "签收" or status != "delivered")
+    s_terms, l_terms = _STATUS_PARAPHRASES.get(status, (status,)), _LOCATION_PARAPHRASES.get(loc, (loc,))
+    if _has(ans, bad) or any(re.search(_NEGATION_PREFIX + r".{0,3}" + re.escape(t), ans) for t in s_terms) or _norm(oid) not in ans or not _has(ans, l_terms) or not _has(ans, s_terms):
         return False
-    unsupported = tuple(term for term in _UNSUPPORTED_LOGISTICS_CLAIMS if term != "签收" or status != "delivered")
-    if _contains_any(answer, unsupported):
-        return False
-    status_terms = _STATUS_PARAPHRASES.get(status, (status,))
-    location_terms = _LOCATION_PARAPHRASES.get(location, (location,))
-    if _status_is_negated(answer, status_terms):
-        return False
-    if _normalise(order_id) not in answer or not _contains_any(answer, location_terms):
-        return False
-    if not _contains_any(answer, status_terms):
-        return False
-    eta = payload.get("eta")
-    if isinstance(eta, str):
-        return _normalise(eta) in answer
-    if _ETA_UNKNOWN.search(answer) is not None:
-        return True
-    return _ETA_INVENTION.search(answer) is None
+    return (_norm(eta) in ans) if isinstance(eta := payload.get("eta"), str) else (_ETA_UNKNOWN.search(ans) is not None or _ETA_INVENTION.search(ans) is None)
 
-
-def _status_is_negated(answer: str, status_terms: tuple[str, ...]) -> bool:
-
-    return any(
-        re.search(_STATUS_NEGATION_PREFIX.pattern + r".{0,3}" + re.escape(term), answer)
-        is not None
-        for term in status_terms
-    )
-
-
-def _return_policy_answer_is_grounded(answer: str, payload: object) -> bool:
-
-    if not isinstance(payload, dict) or not isinstance(payload.get("matches"), list):
-        return False
-    has_return_policy = any(
-        isinstance(item, dict)
-        and any(
-            "退货" in str(item.get(field, ""))
-            for field in ("question", "answer", "category")
-        )
-        for item in payload["matches"]
-    )
-    required_groups = (("符合条件", "条件"), ("退货", "申请退货"), ("售后页面", "页面说明", "具体规则"))
-    return (
-        has_return_policy
-        and all(_contains_any(answer, group) for group in required_groups)
-        and not _contains_any(answer, _UNSUPPORTED_POLICY_CLAIMS)
-    )
-
-
-def _postage_answer_is_grounded(answer: str, payload: object) -> bool:
-
-    if not isinstance(payload, dict) or not isinstance(payload.get("matches"), list):
-        return False
-    matches = payload["matches"]
-    has_shipping_knowledge = any(
-        isinstance(item, dict)
-        and any(
-            _contains_any(_normalise(str(item.get(field, ""))), _SHIPPING_FEE_TERMS)
-            for field in ("question", "answer", "category")
-        )
-        for item in matches
-    )
-    return (
-        has_shipping_knowledge
-        and _contains_any(answer, _SHIPPING_FEE_TERMS)
-        and _contains_any(answer, _SHIPPING_BASIS_TERMS)
-        and not _contains_any(answer, _UNSUPPORTED_SHIPPING_CLAIMS)
-        and _EXACT_FEE_CLAIM.search(answer) is None
-    )
-
-
-def score_case(
-    *,
-    expected_tool: str,
-    expected_outcome: str,
-    observed_tool: str | None,
-    answer: str,
-    tool_result: str | None,
-    terminal_event: str,
-    tool_succeeded: bool,
-) -> ScoreResult:
-
-    if terminal_event != "done":
-        return ScoreResult(False, f"terminal_{terminal_event}")
-    if not tool_succeeded:
-        return ScoreResult(False, "tool_not_succeeded")
-    if observed_tool != expected_tool:
-        return ScoreResult(False, "wrong_tool")
-    if tool_result is None:
-        return ScoreResult(False, "missing_tool_result")
+def score_case(*, expected_tool: str, expected_outcome: str, observed_tool: str | None, answer: str, tool_result: str | None, terminal_event: str, tool_succeeded: bool) -> ScoreResult:
+    if err := next((code for failed, code in ((terminal_event != "done", f"terminal_{terminal_event}"), (not tool_succeeded, "tool_not_succeeded"), (observed_tool != expected_tool, "wrong_tool"), (tool_result is None, "missing_tool_result")) if failed), None):
+        return ScoreResult(False, err)
     try:
         payload = json.loads(tool_result)
     except (TypeError, ValueError):
         return ScoreResult(False, "invalid_tool_result")
-
+    norm = _norm(answer)
     if expected_outcome == "postage_answer":
-        if _postage_answer_is_grounded(_normalise(answer), payload):
-            return ScoreResult(True, "postage_answer")
-        return ScoreResult(False, "unexpected_answer")
+        ok = _matches_have(payload, _SHIPPING_FEE) and _has(norm, _SHIPPING_FEE) and _has(norm, _SHIPPING_BASIS) and not _has(norm, _UNSUPPORTED_SHIPPING) and _EXACT_FEE.search(norm) is None
+        return ScoreResult(True, "postage_answer") if ok else ScoreResult(False, "unexpected_answer")
     if expected_outcome != "answer":
         return ScoreResult(False, "unknown_expected_outcome")
-    normalised_answer = _normalise(answer)
-    if expected_tool == "query_logistics":
-        grounded = _logistics_answer_is_grounded(normalised_answer, payload)
-    elif expected_tool in _KNOWLEDGE_STEPS:
-        grounded = _return_policy_answer_is_grounded(normalised_answer, payload)
-    else:
-        grounded = False
-    if not grounded:
-        return ScoreResult(False, "ungrounded_answer")
-    return ScoreResult(True, "answer")
+    grounded = (_logistics_grounded(norm, payload) if expected_tool == "query_logistics" else
+                (_matches_have(payload, ("退货",)) and all(_has(norm, g) for g in (("符合条件", "条件"), ("退货", "申请退货"), ("售后页面", "页面说明", "具体规则"))) and not _has(norm, _UNSUPPORTED_POLICY))
+                if expected_tool in _KNOWLEDGE_STEPS else False)
+    return ScoreResult(True, "answer") if grounded else ScoreResult(False, "ungrounded_answer")
 
-
-def has_usable_upstream(settings: Settings) -> bool:
-
-    key = settings.openai_api_key.get_secret_value().strip()
-    return bool(key) and not key.casefold().startswith(("replace-with", "placeholder"))
-
-
-def load_cases(path: Path = CASES_PATH) -> list[EvalCase]:
-
-    cases: list[EvalCase] = []
-    for line in path.read_text(encoding="utf-8").splitlines():
-        if not line.strip():
-            continue
-        raw = json.loads(line)
-        cases.append(
-            EvalCase(
-                case_id=str(raw["id"]),
-                message=str(raw["message"]),
-                expected_tool=str(raw["expected_tool"]),
-                expected_outcome=str(raw["expected_outcome"]),
-            )
-        )
-    return cases
-
-
-async def _observe_case(
-    service: WorkflowChatService,
-    session_factory: async_sessionmaker[AsyncSession],
-    case: EvalCase,
-    request: ChatRequest,
-) -> EvalObservation:
+async def _observe_case(service: WorkflowChatService, session_factory, case: EvalCase, request: ChatRequest) -> EvalObservation:
     turn = await service.prepare_turn(request)
-    succeeded_tools: list[str] = []
-    first_tool: str | None = None
-    answer_parts: list[str] = []
-    done_sources: list[object] = []
-    terminal_event = "incomplete"
-
-    async for event in service.stream_turn(turn):
-        if event.name == "tool_status":
-            name = event.data.get("name")
-            if isinstance(name, str):
-                if first_tool is None:
-                    first_tool = name
-                if event.data.get("status") == "succeeded":
-                    succeeded_tools.append(name)
-        elif event.name == "token":
-            content = event.data.get("content")
-            if isinstance(content, str):
-                answer_parts.append(content)
-        elif event.name == "done":
-            terminal_event = "done"
-            sources = event.data.get("sources")
-            if isinstance(sources, list):
+    succeeded, first_tool, parts, done_sources, terminal = [], None, [], [], "incomplete"
+    async for ev in service.stream_turn(turn):
+        if ev.name == "tool_status" and isinstance(name := ev.data.get("name"), str):
+            first_tool = first_tool or name
+            if ev.data.get("status") == "succeeded":
+                succeeded.append(name)
+        elif ev.name == "token" and isinstance(content := ev.data.get("content"), str):
+            parts.append(content)
+        elif ev.name in ("done", "error"):
+            terminal = ev.name
+            if ev.name == "done" and isinstance(sources := ev.data.get("sources"), list):
                 done_sources = sources
-        elif event.name == "error":
-            terminal_event = "error"
-
-    observed_tool: str | None = None
-    tool_succeeded = False
-    if case.expected_tool in succeeded_tools:
-        observed_tool = case.expected_tool
-        tool_succeeded = True
-    elif succeeded_tools:
-        observed_tool = succeeded_tools[-1]
-        tool_succeeded = True
-    elif case.expected_tool in _KNOWLEDGE_STEPS and done_sources:
-        observed_tool = case.expected_tool
-        tool_succeeded = True
-    else:
-        observed_tool = first_tool
-
-    tool_result: str | None = None
+    kb_hit = case.expected_tool in _KNOWLEDGE_STEPS and bool(done_sources)
+    observed, tool_result = (case.expected_tool if (case.expected_tool in succeeded or kb_hit) else (succeeded[-1] if succeeded else first_tool)), None
     async with session_factory() as session:
         rows = await MessageRepository(session).list_ordered(turn.conversation_id)
-        if observed_tool in _KNOWLEDGE_STEPS:
-            for row in reversed(rows):
-                if row.role == "assistant" and isinstance(row.retrieved_chunks, list) and row.retrieved_chunks:
-                    tool_result = json.dumps({"matches": row.retrieved_chunks}, ensure_ascii=False)
-                    break
-        elif observed_tool is not None:
-            audit_row = await session.scalar(
-                select(ToolAuditLog)
-                .where(
-                    ToolAuditLog.conversation_id == turn.conversation_id,
-                    ToolAuditLog.tool_name == observed_tool,
-                    ToolAuditLog.status == "成功",
-                )
-                .order_by(ToolAuditLog.id.desc())
-                .limit(1)
-            )
-            if audit_row is not None and audit_row.result_summary:
-                tool_result = audit_row.result_summary
-            else:
-                for row in reversed(rows):
-                    if row.role == "tool":
-                        tool_result = row.content
-                        break
+        if observed in _KNOWLEDGE_STEPS:
+            chunks = next((r.retrieved_chunks for r in reversed(rows) if r.role == "assistant" and isinstance(r.retrieved_chunks, list) and r.retrieved_chunks), None)
+            tool_result = json.dumps({"matches": chunks}, ensure_ascii=False) if chunks else None
+        elif observed is not None:
+            audit = await session.scalar(select(ToolAuditLog).where(ToolAuditLog.conversation_id == turn.conversation_id, ToolAuditLog.tool_name == observed, ToolAuditLog.status == "成功").order_by(ToolAuditLog.id.desc()).limit(1))
+            tool_result = audit.result_summary if (audit and audit.result_summary) else next((r.content for r in reversed(rows) if r.role == "tool"), None)
+    return EvalObservation(turn.conversation_id, observed, bool(succeeded) or kb_hit, "".join(parts), tool_result, terminal)
 
-    return EvalObservation(
-        turn.conversation_id,
-        observed_tool,
-        tool_succeeded,
-        "".join(answer_parts),
-        tool_result,
-        terminal_event,
-    )
-
-
-async def _cleanup_case(
-    session_factory: async_sessionmaker[AsyncSession],
-    conversation_id: int,
-) -> None:
-
+async def _cleanup_case(session_factory, conversation_id: int) -> None:
     async with session_factory() as session, session.begin():
-        owner = await session.scalar(select(Conversation.user_id).where(Conversation.id == conversation_id))
-        if owner:
-            tracking = select(Shipment.tracking_no).where(Shipment.user_id == owner)
-            await session.execute(delete(ShipmentEvent).where(ShipmentEvent.tracking_no.in_(tracking)))
+        if owner := await session.scalar(select(Conversation.user_id).where(Conversation.id == conversation_id)):
+            await session.execute(delete(ShipmentEvent).where(ShipmentEvent.tracking_no.in_(select(Shipment.tracking_no).where(Shipment.user_id == owner))))
             await session.execute(delete(Shipment).where(Shipment.user_id == owner))
             await session.execute(delete(Order).where(Order.user_id == owner, Order.is_demo == 1))
-        await session.execute(delete(RequestObservation).where(RequestObservation.conversation_id == conversation_id))
-        await session.execute(delete(ToolAuditLog).where(ToolAuditLog.conversation_id == conversation_id))
-        await session.execute(delete(LowConfidenceQuestion).where(LowConfidenceQuestion.conversation_id == conversation_id))
-        await session.execute(delete(ConversationSummary).where(ConversationSummary.conversation_id == conversation_id))
-        await session.execute(delete(Message).where(Message.conversation_id == conversation_id))
-        await session.execute(delete(Ticket).where(Ticket.conversation_id == conversation_id))
+        for table in _CLEANUP_TABLES:
+            await session.execute(delete(table).where(table.conversation_id == conversation_id))
         await session.execute(delete(Conversation).where(Conversation.id == conversation_id))
 
-
-def _safe_summary(case: EvalCase, observation: EvalObservation, result: ScoreResult) -> str:
-    observed = observation.observed_tool or "none"
-    return (
-        f"{case.case_id}: expected_tool={case.expected_tool} observed_tool={observed} "
-        f"outcome={result.classification} terminal={observation.terminal_event} "
-        f"answer_chars={len(observation.answer)} pass={result.passed}"
-    )
-
-
-async def run_cases(
-    cases: Iterable[EvalCase],
-    settings: Settings,
-    *,
-    service: WorkflowChatService | None = None,
-    session_factory: async_sessionmaker[AsyncSession] | None = None,
-) -> int:
-
-    owned_engine = None
-    owns_service = service is None
+async def run_cases(cases, settings: Settings, *, service: WorkflowChatService | None = None, session_factory=None) -> int:
+    owned_engine, owns_service = None, service is None
     try:
         if service is None:
             owned_engine = create_async_engine_from_settings(settings)
             session_factory = create_session_factory(owned_engine)
-            service = WorkflowChatService(
-                settings=settings,
-                model=create_chat_model(settings),
-                session_factory=session_factory,
-                rng=Random(7),
-            )
+            service = WorkflowChatService(settings=settings, model=create_chat_model(settings), session_factory=session_factory, rng=Random(7))
         if session_factory is None:
             raise ValueError("injected evaluation service requires its session factory")
         results: list[ScoreResult] = []
         for case in cases:
-            request = ChatRequest(
-                user_id=uuid4(),
-                message=case.message,
-            )
-            observation = EvalObservation(0, None, False, "", None, "unavailable")
-            result = ScoreResult(False, "unavailable")
+            obs, res = EvalObservation(0, None, False, "", None, "unavailable"), ScoreResult(False, "unavailable")
             try:
-                observation = await _observe_case(service, session_factory, case, request)
-                result = score_case(
-                    expected_tool=case.expected_tool,
-                    expected_outcome=case.expected_outcome,
-                    observed_tool=observation.observed_tool,
-                    answer=observation.answer,
-                    tool_result=observation.tool_result,
-                    terminal_event=observation.terminal_event,
-                    tool_succeeded=observation.tool_succeeded,
-                )
+                obs = await _observe_case(service, session_factory, case, ChatRequest(user_id=uuid4(), message=case.message))
+                res = score_case(expected_tool=case.expected_tool, expected_outcome=case.expected_outcome, observed_tool=obs.observed_tool, answer=obs.answer, tool_result=obs.tool_result, terminal_event=obs.terminal_event, tool_succeeded=obs.tool_succeeded)
             except Exception:
                 pass
             finally:
-                if observation.conversation_id:
+                if obs.conversation_id:
                     try:
-                        await _cleanup_case(session_factory, observation.conversation_id)
+                        await _cleanup_case(session_factory, obs.conversation_id)
                     except Exception:
-                        result = ScoreResult(False, "cleanup_failed")
-            results.append(result)
-            print(_safe_summary(case, observation, result))
+                        res = ScoreResult(False, "cleanup_failed")
+            results.append(res)
+            print(f"{case.case_id}: expected_tool={case.expected_tool} observed_tool={obs.observed_tool or 'none'} outcome={res.classification} terminal={obs.terminal_event} answer_chars={len(obs.answer)} pass={res.passed}")
     finally:
         if owns_service and service is not None:
             await service.close()
         if owned_engine is not None:
             await owned_engine.dispose()
-
-    passed = sum(result.passed for result in results)
+    passed = sum(r.passed for r in results)
     print(f"summary: passed={passed}/{len(results)}")
     return 0 if passed == len(results) else 1
 
-
 def main() -> int:
-
     try:
         settings = Settings()
+        require(has_usable_upstream(settings), "unconfigured")
     except Exception:
-        print("SKIPPED: configure a usable OpenAI-compatible upstream in .env")
-        return 2
-    if not has_usable_upstream(settings):
         print("SKIPPED: configure a usable OpenAI-compatible upstream in .env")
         return 2
     try:
@@ -461,7 +150,5 @@ def main() -> int:
     except Exception:
         print("UNAVAILABLE: evaluation runner could not start")
         return 1
-
-
 if __name__ == "__main__":
     raise SystemExit(main())

@@ -1,58 +1,11 @@
 @import url('/static/console.css');
-
-
-[data-app-navigation].app-nav {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  padding: 0;
-  margin: 0;
-  max-width: 100%;
-  background: transparent;
-  font: 700 13.5px/1.5 var(--font-sans);
-}
-
-[data-app-navigation].app-nav a {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font: inherit;
-  min-height: 40px;
-  padding: 7px 14px;
-  border: 2px solid var(--ink);
-  color: var(--text);
-  background: var(--surface);
-  box-shadow: var(--shadow-sm);
-  text-decoration: none;
-  white-space: nowrap;
-  transition: transform var(--ease), box-shadow var(--ease), background var(--ease);
-}
-
-[data-app-navigation].app-nav a:hover {
-  background: var(--sky-soft);
-  box-shadow: none;
-  transform: translate(2px, 2px);
-}
-
-[data-app-navigation].app-nav a[aria-current="page"] {
-  background: var(--sky);
-  box-shadow: none;
-  transform: translate(2px, 2px);
-}
-
-[data-app-navigation].app-nav a:focus-visible {
-  outline: 2px solid var(--sky);
-  outline-offset: 2px;
-}
-
+[data-app-navigation].app-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0; margin: 0; max-width: 100%; background: transparent; font: 700 13.5px/1.5 var(--font-sans); }
+[data-app-navigation].app-nav a { display: inline-flex; align-items: center; gap: 6px; font: inherit; min-height: 40px; padding: 7px 14px; border: var(--line); color: var(--text); background: var(--surface); box-shadow: var(--shadow-sm); text-decoration: none; white-space: nowrap; transition: transform var(--ease), box-shadow var(--ease), background var(--ease); }
+[data-app-navigation].app-nav a:hover { background: var(--sky-soft); box-shadow: none; transform: translate(2px, 2px); }
+[data-app-navigation].app-nav a[aria-current="page"] { background: var(--sky); box-shadow: none; transform: translate(2px, 2px); }
 @media (forced-colors: active) {
-  [data-app-navigation].app-nav a[aria-current="page"] {
-    outline: 2px solid Highlight;
-    outline-offset: -4px;
-  }
+  [data-app-navigation].app-nav a[aria-current="page"] { outline: 2px solid Highlight; outline-offset: -4px; }
 }
-
 @media (max-width: 650px) {
   .topbar .topbar-actions { flex-wrap: wrap; min-width: 0; }
   .topbar .new-chat { flex-shrink: 0; }

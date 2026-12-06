@@ -1,14 +1,12 @@
-from dataclasses import dataclass, asdict
+from dataclasses import asdict, dataclass
 import hashlib
 import json
-
 
 @dataclass(frozen=True)
 class Topic:
     name: str
     boundary: str
     example: str
-
 
 TOPICS = (
     Topic("退换货", "退货、退款、普通换货诉求；维修保修流程中的故障换新归保修维修。", "买大了想退；换小一号"),
@@ -29,11 +27,10 @@ TOPICS = (
     Topic("评价", "评价、追评、晒单及其规则。", "评价能改吗"),
     Topic("其他", "整句不匹配前16类时兜底，不与具体主题共存；否定/背景提及不等于有效诉求。", "你好；转人工；客服几点上班"),
 )
-TOPIC_NAMES = tuple(topic.name for topic in TOPICS)
+TOPIC_NAMES = tuple(t.name for t in TOPICS)
 LABEL2ID = {name: i for i, name in enumerate(TOPIC_NAMES)}
 ID2LABEL = dict(enumerate(TOPIC_NAMES))
 TAXONOMY_HASH = hashlib.sha256(json.dumps([asdict(t) for t in TOPICS], ensure_ascii=False, sort_keys=True).encode()).hexdigest()
-
 
 def validate_labels(labels: object) -> list[str]:
     if not isinstance(labels, list) or not labels or any(not isinstance(x, str) or x not in LABEL2ID for x in labels):
@@ -43,7 +40,6 @@ def validate_labels(labels: object) -> list[str]:
     if "其他" in labels and len(labels) != 1:
         raise ValueError("其他 is an exclusive whole-sentence fallback")
     return sorted(labels, key=LABEL2ID.__getitem__)
-
 
 def terminology_table() -> str:
     return "\n".join(f"{t.name}：{t.boundary} 例：{t.example}" for t in TOPICS)

@@ -1,384 +1,114 @@
 "use strict";
-
 const { execFileSync, spawn } = require("node:child_process");
-const fs = require("node:fs");
-const http = require("node:http");
-const os = require("node:os");
-const path = require("node:path");
-
-const ROOT = path.resolve(__dirname, "..");
-const SERVER_SCRIPT = path.join(ROOT, "tests", "browser", "markdown_server.cjs");
-const STATIC_ASSERTIONS = path.join(ROOT, "tests", "browser", "markdown_assertions.js");
-const STREAM_ASSERTIONS = path.join(ROOT, "tests", "browser", "markdown_stream_assertions.js");
-const UPSTREAM_PORT = 8879;
-
-const STRICT_CSP =
-  "default-src 'self'; script-src 'self'; style-src 'self'; " +
-  "img-src 'self' data:; font-src 'self'; connect-src 'self'; " +
-  "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
-
+const [fs, http, os, path] = ["fs", "http", "os", "path"].map((m) => require(`node:${m}`));
+const ROOT = path.resolve(__dirname, ".."), BROWSER_DIR = path.join(ROOT, "tests", "browser"), UPSTREAM_PORT = 8879;
+const STRICT_CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
+const waitFor = async (fn, ms, step) => {
+  for (const end = Date.now() + ms; Date.now() < end; ) {
+    const val = await fn();
+    if (val) return val;
+    await sleep(step);
+  }
+};
 function findBrowserBinary() {
-  const envCandidates = [
-    process.env.BROWSER_BIN,
-    process.env.CHROME_BIN,
-    process.env.EDGE_BIN,
-  ].filter(Boolean);
-  for (const candidate of envCandidates) {
-    if (fs.existsSync(candidate)) return candidate;
-  }
-
-  const commandNames = [
-    "google-chrome",
-    "google-chrome-stable",
-    "chromium",
-    "chromium-browser",
-    "microsoft-edge",
-    "microsoft-edge-stable",
-    "msedge",
-  ];
-  const locator = process.platform === "win32" ? "where.exe" : "which";
-  for (const cmd of commandNames) {
+  const pick = (xs) => xs.find((p) => p && fs.existsSync(p));
+  const envHit = pick([process.env.BROWSER_BIN, process.env.CHROME_BIN, process.env.EDGE_BIN]);
+  if (envHit) return envHit;
+  const loc = process.platform === "win32" ? "where.exe" : "which";
+  for (const cmd of ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge", "microsoft-edge-stable", "msedge"]) {
     try {
-      const out = execFileSync(locator, [cmd], {
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "ignore"],
-      });
-      const first = out
-        .split(/\r?\n/)
-        .map((line) => line.trim())
-        .find((line) => line && fs.existsSync(line));
-      if (first) return first;
-    } catch (_) {
-    }
-  }
-
-  const knownPaths =
-    process.platform === "win32"
-      ? [
-          "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
-          "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
-          "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
-          "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
-        ]
-      : process.platform === "darwin"
-        ? [
-            "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-            "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
-          ]
-        : [
-            "/usr/bin/google-chrome",
-            "/usr/bin/google-chrome-stable",
-            "/usr/bin/chromium",
-            "/usr/bin/chromium-browser",
-            "/usr/bin/microsoft-edge",
-          ];
-  for (const candidate of knownPaths) {
-    if (fs.existsSync(candidate)) return candidate;
-  }
-  throw new Error(
-    "No headless Chromium/Chrome/Edge binary found. Set CHROME_BIN or BROWSER_BIN.",
-  );
-}
-
-function startFixtureServer() {
-  return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [SERVER_SCRIPT], {
-      cwd: ROOT,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    let stderr = "";
-    const timer = setTimeout(() => {
-      child.kill();
-      reject(new Error(`Timed out starting markdown_server.cjs: ${stderr}`));
-    }, 10000);
-
-    child.stdout.setEncoding("utf8");
-    child.stdout.on("data", (chunk) => {
-      if (chunk.includes("Markdown browser fixture")) {
-        clearTimeout(timer);
-        resolve(child);
-      }
-    });
-    child.stderr.setEncoding("utf8");
-    child.stderr.on("data", (chunk) => {
-      stderr += chunk;
-    });
-    child.once("exit", (code) => {
-      clearTimeout(timer);
-      reject(new Error(`markdown_server.cjs exited early (${code}): ${stderr}`));
-    });
-  });
-}
-
-function startCspProxy() {
-  return new Promise((resolve, reject) => {
-    const proxy = http.createServer((clientReq, clientRes) => {
-      const upstreamReq = http.request(
-        {
-          hostname: "127.0.0.1",
-          port: UPSTREAM_PORT,
-          path: clientReq.url,
-          method: clientReq.method,
-          headers: { ...clientReq.headers, host: `127.0.0.1:${UPSTREAM_PORT}` },
-        },
-        (upstreamRes) => {
-          const headers = {
-            ...upstreamRes.headers,
-            "content-security-policy": STRICT_CSP,
-            "x-content-type-options": "nosniff",
-            "x-frame-options": "DENY",
-            "referrer-policy": "same-origin",
-          };
-          if ((clientReq.url || "").split("?")[0] === "/static/chat-app.js") {
-            const chunks = [];
-            upstreamRes.on("data", (chunk) => chunks.push(chunk));
-            upstreamRes.on("end", () => {
-              const original = Buffer.concat(chunks).toString("utf8");
-              const target = "})().catch(() => {";
-              const hook =
-                "  Object.assign(window, { addMessage, renderFinalAnswer, renderStreamingText, renderHistory });\n" +
-                "  window.__pawhelpChatReady = true;\n})().catch(() => {";
-              if (!original.includes(target)) {
-                throw new Error("Expected startChat IIFE tail not found in chat-app.js");
-              }
-              const instrumented = original.replace(target, hook);
-              delete headers["content-length"];
-              delete headers["transfer-encoding"];
-              clientRes.writeHead(upstreamRes.statusCode || 200, headers);
-              clientRes.end(instrumented, "utf8");
-            });
-            return;
-          }
-          clientRes.writeHead(upstreamRes.statusCode || 200, headers);
-          upstreamRes.pipe(clientRes);
-        },
-      );
-      upstreamReq.on("error", (err) => {
-        clientRes.writeHead(502);
-        clientRes.end(String(err));
-      });
-      clientReq.pipe(upstreamReq);
-    });
-    proxy.once("error", reject);
-    proxy.listen(0, "127.0.0.1", () => {
-      const addr = proxy.address();
-      resolve({ proxy, url: `http://127.0.0.1:${addr.port}` });
-    });
-  });
-}
-
-function launchHeadlessBrowser(binaryPath, userDataDir) {
-  return new Promise((resolve, reject) => {
-    const args = [
-      "--headless=new",
-      "--no-sandbox",
-      "--disable-gpu",
-      "--disable-dev-shm-usage",
-      "--disable-extensions",
-      "--no-first-run",
-      "--no-default-browser-check",
-      "--window-size=1280,900",
-      `--user-data-dir=${userDataDir}`,
-      "--remote-debugging-port=0",
-      "about:blank",
-    ];
-    const proc = spawn(binaryPath, args, { stdio: ["ignore", "pipe", "pipe"] });
-    let stderr = "";
-    const timer = setTimeout(() => {
-      proc.kill();
-      reject(new Error(`Timed out waiting for DevTools port: ${stderr}`));
-    }, 15000);
-
-    proc.stderr.setEncoding("utf8");
-    proc.stderr.on("data", (chunk) => {
-      stderr += chunk;
-      const match = stderr.match(/DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)\//);
-      if (match) {
-        clearTimeout(timer);
-        resolve({ proc, port: Number(match[1]) });
-      }
-    });
-    proc.once("exit", (code) => {
-      clearTimeout(timer);
-      reject(new Error(`Browser exited before DevTools ready (${code}): ${stderr}`));
-    });
-  });
-}
-
-async function connectPageCdp(port) {
-  const deadline = Date.now() + 10000;
-  let wsUrl = null;
-  while (Date.now() < deadline) {
-    const listResp = await fetch(`http://127.0.0.1:${port}/json/list`);
-    const targets = await listResp.json();
-    const page = targets.find((t) => t.type === "page" && t.webSocketDebuggerUrl);
-    if (page) {
-      wsUrl = page.webSocketDebuggerUrl;
-      break;
-    }
-    await new Promise((r) => setTimeout(r, 100));
-  }
-  if (!wsUrl) throw new Error("No debuggable page target exposed by headless browser");
-
-  const ws = new WebSocket(wsUrl);
-  await new Promise((resolve, reject) => {
-    ws.addEventListener("open", () => resolve(), { once: true });
-    ws.addEventListener("error", (err) => reject(err), { once: true });
-  });
-
-  let nextId = 1;
-  const pending = new Map();
-  const runtimeErrors = [];
-  ws.addEventListener("message", (event) => {
-    const msg = JSON.parse(String(event.data));
-    if (msg.method === "Runtime.exceptionThrown") {
-      runtimeErrors.push(
-        msg.params?.exceptionDetails?.exception?.description ||
-          msg.params?.exceptionDetails?.text ||
-          JSON.stringify(msg.params),
-      );
-    }
-    if (msg.id && pending.has(msg.id)) {
-      const { resolve, reject, timer } = pending.get(msg.id);
-      clearTimeout(timer);
-      pending.delete(msg.id);
-      if (msg.error) reject(new Error(`CDP ${msg.error.message}`));
-      else resolve(msg.result);
-    }
-  });
-
-  function send(method, params = {}) {
-    return new Promise((resolve, reject) => {
-      const id = nextId++;
-      const timer = setTimeout(() => {
-        pending.delete(id);
-        reject(new Error(`CDP timeout calling ${method}`));
-      }, 20000);
-      pending.set(id, { resolve, reject, timer });
-      ws.send(JSON.stringify({ id, method, params }));
-    });
-  }
-
-  return { ws, send, runtimeErrors };
-}
-
-async function evaluateOrThrow(send, expression) {
-  const response = await send("Runtime.evaluate", {
-    expression,
-    awaitPromise: true,
-    returnByValue: true,
-  });
-  if (response.exceptionDetails) {
-    const desc =
-      response.exceptionDetails.exception?.description ||
-      response.exceptionDetails.text ||
-      "Unknown browser evaluation failure";
-    throw new Error(desc);
-  }
-  return response.result?.value;
-}
-
-async function main() {
-  const browserBin = findBrowserBinary();
-  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "pawhelp-browser-"));
-  let fixtureChild = null;
-  let proxyInfo = null;
-  let browserInfo = null;
-  let cdp = null;
-
-  try {
-    fixtureChild = await startFixtureServer();
-    proxyInfo = await startCspProxy();
-
-    const probe = await fetch(`${proxyInfo.url}/`);
-    if (probe.headers.get("content-security-policy") !== STRICT_CSP) {
-      throw new Error("CSP proxy failed to attach strict Content-Security-Policy");
-    }
-
-    browserInfo = await launchHeadlessBrowser(browserBin, userDataDir);
-    cdp = await connectPageCdp(browserInfo.port);
-
-    await cdp.send("Page.enable");
-    await cdp.send("Runtime.enable");
-    await cdp.send("Page.addScriptToEvaluateOnNewDocument", {
-      source:
-        "window.__cspViolations = [];" +
-        "window.addEventListener('securitypolicyviolation', (e) => {" +
-        "  window.__cspViolations.push(`${e.violatedDirective}:${e.blockedURI || 'inline'}`);" +
-        "});",
-    });
-
-    await cdp.send("Page.navigate", { url: `${proxyInfo.url}/` });
-    const readyDeadline = Date.now() + 10000;
-    let chatReady = false;
-    while (Date.now() < readyDeadline) {
-      chatReady = Boolean(
-        await evaluateOrThrow(
-          cdp.send,
-          "document.readyState === 'complete' && window.__pawhelpChatReady === true && typeof renderHistory === 'function'",
-        ),
-      );
-      if (chatReady) break;
-      await new Promise((r) => setTimeout(r, 50));
-    }
-    if (!chatReady) {
-      const diag = await evaluateOrThrow(
-        cdp.send,
-        "JSON.stringify({ href: location.href, readyState: document.readyState, warning: document.querySelector('.init-warning')?.textContent, viol: window.__cspViolations })",
-      );
-      throw new Error(
-        `Timed out waiting for chat-app.js initialization: ${diag}; errors=${JSON.stringify(cdp.runtimeErrors)}`,
-      );
-    }
-
-    const staticScript = fs.readFileSync(STATIC_ASSERTIONS, "utf8");
-    const staticResult = await evaluateOrThrow(cdp.send, staticScript);
-    if (!staticResult || staticResult.passed !== 14) {
-      throw new Error(
-        `Unexpected markdown_assertions.js result: ${JSON.stringify(staticResult)}`,
-      );
-    }
-
-    const streamScript = fs.readFileSync(STREAM_ASSERTIONS, "utf8");
-    const streamResult = await evaluateOrThrow(cdp.send, streamScript);
-    if (!streamResult || !Array.isArray(streamResult.passed) || streamResult.passed.length !== 3) {
-      throw new Error(
-        `Unexpected markdown_stream_assertions.js result: ${JSON.stringify(streamResult)}`,
-      );
-    }
-
-    const violations = await evaluateOrThrow(cdp.send, "window.__cspViolations");
-    if (!Array.isArray(violations) || violations.length > 0) {
-      throw new Error(`CSP violations recorded during browser checks: ${JSON.stringify(violations)}`);
-    }
-
-    const total = staticResult.passed + streamResult.passed.length;
-    console.log(
-      `Browser Markdown/XSS/CSP checks: ${total} assertions passed (${staticResult.passed} static + ${streamResult.passed.length} stream), 0 CSP violations.`,
-    );
-  } finally {
-    if (cdp?.ws) {
-      try {
-        cdp.ws.close();
-      } catch (_) {}
-    }
-    if (browserInfo?.proc) {
-      browserInfo.proc.kill();
-    }
-    if (proxyInfo?.proxy) {
-      proxyInfo.proxy.close();
-    }
-    if (fixtureChild) {
-      fixtureChild.kill();
-    }
-    await new Promise((r) => setTimeout(r, 150));
-    try {
-      fs.rmSync(userDataDir, { recursive: true, force: true });
+      const hit = pick(execFileSync(loc, [cmd], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).split(/\r?\n/).map((s) => s.trim()));
+      if (hit) return hit;
     } catch (_) {}
   }
+  const known = { win32: ["C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe", "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe", "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe", "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe"], darwin: ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"] }[process.platform] || ["/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/bin/microsoft-edge"];
+  return pick(known) || assert(false, "No headless Chromium/Chrome/Edge binary found. Set CHROME_BIN or BROWSER_BIN.");
 }
-
-main().catch((error) => {
-  console.error(error?.stack || String(error));
-  process.exit(1);
-});
+function spawnUntil(cmd, args, { cwd, stream, pattern, timeoutMs, label }) {
+  return new Promise((resolve, reject) => {
+    const proc = spawn(cmd, args, { cwd, stdio: ["ignore", "pipe", "pipe"] });
+    let buf = "", stderr = "";
+    const timer = setTimeout(() => { proc.kill(); reject(new Error(`Timed out waiting for ${label}: ${stderr}`)); }, timeoutMs);
+    proc.stderr.setEncoding("utf8").on("data", (c) => { stderr += c; });
+    proc[stream].setEncoding("utf8").on("data", (c) => {
+      const match = (buf += c).match(pattern);
+      if (match) { clearTimeout(timer); resolve({ proc, match }); }
+    });
+    proc.once("exit", (code) => { clearTimeout(timer); reject(new Error(`${label} exited early (${code}): ${stderr}`)); });
+  });
+}
+function startCspProxy() {
+  return new Promise((resolve, reject) => {
+    const proxy = http.createServer((req, res) => {
+      const up = http.request({ hostname: "127.0.0.1", port: UPSTREAM_PORT, path: req.url, method: req.method, headers: { ...req.headers, host: `127.0.0.1:${UPSTREAM_PORT}` } }, async (upRes) => {
+        const headers = { ...upRes.headers, "content-security-policy": STRICT_CSP, "x-content-type-options": "nosniff", "x-frame-options": "DENY", "referrer-policy": "same-origin" };
+        if ((req.url || "").split("?")[0] !== "/static/chat-app.js") return upRes.pipe(res.writeHead(upRes.statusCode || 200, headers));
+        const chunks = [];
+        for await (const c of upRes) chunks.push(c);
+        const orig = Buffer.concat(chunks).toString("utf8"), target = "})().catch(() => {";
+        assert(orig.includes(target), "Expected startChat IIFE tail not found in chat-app.js");
+        const { "content-length": _cl, "transfer-encoding": _te, ...h } = headers;
+        const hook = "  Object.assign(window, { addMessage, renderFinalAnswer, renderStreamingText, renderHistory });\n  window.__pawhelpChatReady = true;\n" + target;
+        res.writeHead(upRes.statusCode || 200, h).end(orig.replace(target, hook), "utf8");
+      });
+      up.on("error", (e) => res.writeHead(502).end(String(e)));
+      req.pipe(up);
+    });
+    proxy.once("error", reject).listen(0, "127.0.0.1", () => resolve({ proxy, url: `http://127.0.0.1:${proxy.address().port}` }));
+  });
+}
+async function connectPageCdp(port) {
+  const wsUrl = await waitFor(async () => (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find((t) => t.type === "page" && t.webSocketDebuggerUrl)?.webSocketDebuggerUrl, 10000, 100);
+  assert(wsUrl, "No debuggable page target exposed by headless browser");
+  const ws = new WebSocket(wsUrl);
+  await new Promise((res, rej) => { ws.addEventListener("open", res, { once: true }); ws.addEventListener("error", rej, { once: true }); });
+  let nextId = 1;
+  const pending = new Map(), runtimeErrors = [];
+  ws.addEventListener("message", (ev) => {
+    const msg = JSON.parse(String(ev.data));
+    if (msg.method === "Runtime.exceptionThrown") runtimeErrors.push(msg.params?.exceptionDetails?.exception?.description || msg.params?.exceptionDetails?.text || JSON.stringify(msg.params));
+    const entry = msg.id && pending.get(msg.id);
+    if (!entry) return;
+    clearTimeout(entry.timer);
+    pending.delete(msg.id);
+    msg.error ? entry.reject(new Error(`CDP ${msg.error.message}`)) : entry.resolve(msg.result);
+  });
+  const send = (method, params = {}) => new Promise((resolve, reject) => {
+    const id = nextId++, timer = setTimeout(() => { pending.delete(id); reject(new Error(`CDP timeout calling ${method}`)); }, 20000);
+    pending.set(id, { resolve, reject, timer });
+    ws.send(JSON.stringify({ id, method, params }));
+  });
+  const evalOrThrow = async (expression) => {
+    const res = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+    assert(!res.exceptionDetails, res.exceptionDetails?.exception?.description || res.exceptionDetails?.text || "Unknown browser evaluation failure");
+    return res.result?.value;
+  };
+  return { ws, send, evalOrThrow, runtimeErrors };
+}
+async function main() {
+  const browserBin = findBrowserBinary(), userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "pawhelp-browser-"));
+  let fixture, proxyInfo, browser, cdp;
+  try {
+    fixture = (await spawnUntil(process.execPath, [path.join(BROWSER_DIR, "markdown_server.cjs")], { cwd: ROOT, stream: "stdout", pattern: /Markdown browser fixture/, timeoutMs: 10000, label: "markdown_server.cjs" })).proc;
+    proxyInfo = await startCspProxy();
+    assert((await fetch(`${proxyInfo.url}/`)).headers.get("content-security-policy") === STRICT_CSP, "CSP proxy failed to attach strict Content-Security-Policy");
+    const launched = await spawnUntil(browserBin, ["--headless=new", "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage", "--disable-extensions", "--no-first-run", "--no-default-browser-check", "--window-size=1280,900", `--user-data-dir=${userDataDir}`, "--remote-debugging-port=0", "about:blank"], { stream: "stderr", pattern: /DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)\//, timeoutMs: 15000, label: "DevTools port" });
+    browser = launched.proc;
+    cdp = await connectPageCdp(Number(launched.match[1]));
+    for (const [m, p] of [["Page.enable"], ["Runtime.enable"], ["Page.addScriptToEvaluateOnNewDocument", { source: "window.__cspViolations=[];window.addEventListener('securitypolicyviolation',e=>window.__cspViolations.push(`${e.violatedDirective}:${e.blockedURI||'inline'}`));" }], ["Page.navigate", { url: `${proxyInfo.url}/` }]]) await cdp.send(m, p);
+    if (!await waitFor(() => cdp.evalOrThrow("document.readyState === 'complete' && window.__pawhelpChatReady === true && typeof renderHistory === 'function'"), 10000, 50)) throw new Error(`Timed out waiting for chat-app.js initialization: ${await cdp.evalOrThrow("JSON.stringify({ href: location.href, readyState: document.readyState, warning: document.querySelector('.init-warning')?.textContent, viol: window.__cspViolations })")}; errors=${JSON.stringify(cdp.runtimeErrors)}`);
+    const evalFile = (f) => cdp.evalOrThrow(fs.readFileSync(path.join(BROWSER_DIR, f), "utf8"));
+    const staticRes = await evalFile("markdown_assertions.js"), streamRes = await evalFile("markdown_stream_assertions.js"), violations = await cdp.evalOrThrow("window.__cspViolations");
+    assert(staticRes && staticRes.passed === 14, `Unexpected markdown_assertions.js result: ${JSON.stringify(staticRes)}`);
+    assert(streamRes && Array.isArray(streamRes.passed) && streamRes.passed.length === 3, `Unexpected markdown_stream_assertions.js result: ${JSON.stringify(streamRes)}`);
+    assert(Array.isArray(violations) && violations.length === 0, `CSP violations recorded during browser checks: ${JSON.stringify(violations)}`);
+    console.log(`Browser Markdown/XSS/CSP checks: ${staticRes.passed + streamRes.passed.length} assertions passed (${staticRes.passed} static + ${streamRes.passed.length} stream), 0 CSP violations.`);
+  } finally {
+    for (const fn of [() => cdp?.ws?.close(), () => browser?.kill(), () => proxyInfo?.proxy?.close(), () => fixture?.kill()]) try { fn(); } catch (_) {}
+    await sleep(150);
+    try { fs.rmSync(userDataDir, { recursive: true, force: true }); } catch (_) {}
+  }
+}
+main().catch((err) => { console.error(err?.stack || String(err)); process.exit(1); });

@@ -2,9 +2,4 @@ from app.repositories.conversations import ConversationNotFound, ConversationRep
 from app.repositories.messages import MessageRepository
 from app.repositories.tickets import TicketRepository
 
-__all__ = [
-    "ConversationNotFound",
-    "ConversationRepository",
-    "MessageRepository",
-    "TicketRepository",
-]
+__all__ = ["ConversationNotFound", "ConversationRepository", "MessageRepository", "TicketRepository"]

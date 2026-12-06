@@ -1,69 +1,37 @@
-import argparse
 import asyncio
 import json
-from pathlib import Path
 import re
-
 from sqlalchemy import select
-
-from app.config import get_settings
 from app.database.models import KnowledgeChunk
-from app.database.session import create_async_engine_from_settings, create_session_factory
 from app.knowledge.consistency import KnowledgeConsistencyChecker
-from app.knowledge.model_backends import build_embedder, build_reranker
 from app.knowledge.query_understanding import IdentityQueryUnderstanding
-from app.knowledge.search import HybridKnowledgeSearch
-from app.knowledge.vector_store import MilvusKnowledgeStore
 from app.llm import create_chat_model
+from scripts._common import ROOT, async_db, build_hybrid_search, cli, read_jsonl
 
-CASES_PATH = Path(__file__).resolve().parents[1] / "evals" / "knowledge_consistency_cases.jsonl"
+CASES_PATH = ROOT / "evals" / "knowledge_consistency_cases.jsonl"
 POSITIONAL = re.compile(r"(?i)entry \d|第\s*\d+\s*条|条目\s*\d")
 
-
 def reason_is_usable(result, chunk_ids) -> bool:
-    cited = {int(number) for number in re.findall(r"#(\d+)", result.reason)}
-    return (bool(re.search(r"[一-鿿]", result.reason)) and cited <= chunk_ids
-            and not POSITIONAL.search(result.reason) and (result.verdict == "new" or result.chunk_id is not None))
-
+    cited = {int(n) for n in re.findall(r"#(\d+)", result.reason)}
+    return bool(re.search(r"[一-鿿]", result.reason)) and cited <= chunk_ids and not POSITIONAL.search(result.reason) and (result.verdict == "new" or result.chunk_id is not None)
 
 async def run(repeats: int) -> bool:
-    settings = get_settings()
-    engine = create_async_engine_from_settings(settings)
-    factory = create_session_factory(engine)
-    cases = [json.loads(line) for line in CASES_PATH.read_text(encoding="utf-8").splitlines() if line.strip()]
-    search = HybridKnowledgeSearch(
-        factory,
-        build_embedder(settings),
-        MilvusKnowledgeStore.from_settings(settings),
-        build_reranker(settings),
-        IdentityQueryUnderstanding(), confidence_threshold=settings.knowledge_rerank_threshold,
-        dense_limit=settings.dense_recall_limit, bm25_limit=settings.bm25_recall_limit,
-        rerank_limit=settings.rerank_limit,
-    )
-    checker = KnowledgeConsistencyChecker(search, create_chat_model(settings), method=settings.structured_output_method)
-    try:
+    cases = read_jsonl(CASES_PATH)
+    async with async_db() as (settings, factory):
+        checker = KnowledgeConsistencyChecker(build_hybrid_search(factory, settings, IdentityQueryUnderstanding()), create_chat_model(settings), method=settings.structured_output_method)
         async with factory() as session:
             chunk_ids = set(await session.scalars(select(KnowledgeChunk.id)))
         wrong = unusable = 0
-        for case in cases:
+        for c in cases:
             for _ in range(repeats):
-                result = await checker.check(case["question"], case["answer"])
-                blocked = result.verdict in ("duplicate", "conflict")
-                verdict_ok = result.verdict != "unavailable" and blocked == (case["expect"] == "block")
-                reason_ok = reason_is_usable(result, chunk_ids)
-                wrong += not verdict_ok
-                unusable += not reason_ok
-                print(json.dumps({"id": case["id"], "expect": case["expect"], "verdict": result.verdict,
-                                  "passed": verdict_ok and reason_ok, "message": result.message}, ensure_ascii=False))
-    finally:
-        await engine.dispose()
-    total = len(cases) * repeats
-    print(json.dumps({"runs": total, "wrong_verdicts": wrong, "unusable_reasons": unusable,
-                      "all_passed": not wrong and not unusable}, ensure_ascii=False))
+                res = await checker.check(c["question"], c["answer"])
+                v_ok = res.verdict != "unavailable" and (res.verdict in ("duplicate", "conflict")) == (c["expect"] == "block")
+                r_ok = reason_is_usable(res, chunk_ids)
+                wrong, unusable = wrong + (not v_ok), unusable + (not r_ok)
+                print(json.dumps({"id": c["id"], "expect": c["expect"], "verdict": res.verdict, "passed": v_ok and r_ok, "message": res.message}, ensure_ascii=False))
+    print(json.dumps({"runs": len(cases) * repeats, "wrong_verdicts": wrong, "unusable_reasons": unusable, "all_passed": not wrong and not unusable}, ensure_ascii=False))
     return not wrong and not unusable
 
-
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--repeats", type=int, default=2, help="runs per case; the model is not deterministic")
-    raise SystemExit(0 if asyncio.run(run(parser.parse_args().repeats)) else 1)
+    _, args = cli(("--repeats", {"type": int, "default": 2, "help": "runs per case; the model is not deterministic"}))
+    raise SystemExit(0 if asyncio.run(run(args.repeats)) else 1)

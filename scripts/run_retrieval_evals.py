@@ -1,98 +1,23 @@
-import argparse
 import asyncio
 from pathlib import Path
-
 from app.config import get_settings
-from app.evaluation.runtime import (
-    DEFAULT_EVAL_CASES_PATH,
-    DEFAULT_GENERATION_STRATEGIES,
-    run_retrieval_evaluation,
-)
+from app.evaluation.runtime import DEFAULT_EVAL_CASES_PATH, DEFAULT_GENERATION_STRATEGIES, run_retrieval_evaluation
 from app.knowledge.search import RetrievalStrategy
+from scripts._common import cli
 
-
-async def run(
-    cases_path: Path,
-    output_dir: Path,
-    max_cases: int | None,
-    sample_per_bucket: int | None,
-    strategies: list[RetrievalStrategy] | None,
-    retrieval_only: bool,
-    full_generation: bool,
-) -> tuple[Path, Path]:
-    settings = get_settings()
-    _, paths = await run_retrieval_evaluation(
-        settings,
-        cases_path,
-        output_dir,
-        max_cases=max_cases,
-        sample_per_bucket=sample_per_bucket,
-        strategies=strategies,
-        generate_answers=not retrieval_only,
-        generation_strategies=(
-            None if full_generation else DEFAULT_GENERATION_STRATEGIES
-        ),
-    )
-    return paths
-
+async def run(cases_path: Path, output_dir: Path, max_cases: int | None, sample_per_bucket: int | None, strategies: list[RetrievalStrategy] | None, retrieval_only: bool, full_generation: bool) -> tuple[Path, Path]:
+    return (await run_retrieval_evaluation(get_settings(), cases_path, output_dir, max_cases=max_cases, sample_per_bucket=sample_per_bucket, strategies=strategies,
+                                           generate_answers=not retrieval_only, generation_strategies=None if full_generation else DEFAULT_GENERATION_STRATEGIES))[1]
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--cases",
-        type=Path,
-        default=DEFAULT_EVAL_CASES_PATH,
-    )
-    parser.add_argument("--output-dir", type=Path, default=Path("reports"))
-    parser.add_argument("--max-cases", type=int)
-    parser.add_argument(
-        "--sample-per-bucket",
-        type=int,
-        help="Take N cases from every query bucket for a balanced smoke run.",
-    )
-    parser.add_argument(
-        "--strategies",
-        nargs="+",
-        choices=[item.value for item in RetrievalStrategy],
-        help="Run only selected retrieval strategies.",
-    )
-    parser.add_argument(
-        "--retrieval-only",
-        action="store_true",
-        help="Skip answer generation and faithfulness judging.",
-    )
-    generation_group = parser.add_mutually_exclusive_group()
-    generation_group.add_argument(
-        "--full-generation",
-        dest="full_generation",
-        action="store_true",
-        help="Generate answers for all selected strategies (the default).",
-    )
-    generation_group.add_argument(
-        "--production-only",
-        dest="full_generation",
-        action="store_false",
-        help="Generate answers for hybrid_rerank only to save model calls.",
-    )
-    parser.set_defaults(full_generation=True)
-    args = parser.parse_args()
-    json_path, markdown_path = asyncio.run(
-        run(
-            args.cases,
-            args.output_dir,
-            args.max_cases,
-            args.sample_per_bucket,
-            (
-                [RetrievalStrategy(value) for value in args.strategies]
-                if args.strategies
-                else None
-            ),
-            args.retrieval_only,
-            args.full_generation,
-        )
-    )
-    print(f"json={json_path} markdown={markdown_path}")
-
-
+    _, a = cli(("--cases", {"type": Path, "default": DEFAULT_EVAL_CASES_PATH}), ("--output-dir", {"type": Path, "default": Path("reports")}),
+               ("--max-cases", {"type": int}), ("--sample-per-bucket", {"type": int, "help": "Take N cases from every query bucket for a balanced smoke run."}),
+               ("--strategies", {"nargs": "+", "choices": [s.value for s in RetrievalStrategy], "help": "Run only selected retrieval strategies."}),
+               ("--retrieval-only", {"action": "store_true", "help": "Skip answer generation and faithfulness judging."}),
+               exclusive=(("--full-generation", {"dest": "full_generation", "action": "store_true", "help": "Generate answers for all selected strategies (the default)."}),
+                          ("--production-only", {"dest": "full_generation", "action": "store_false", "help": "Generate answers for hybrid_rerank only to save model calls."})), defaults={"full_generation": True})
+    strats = [RetrievalStrategy(v) for v in a.strategies] if a.strategies else None
+    jp, mp = asyncio.run(run(a.cases, a.output_dir, a.max_cases, a.sample_per_bucket, strats, a.retrieval_only, a.full_generation))
+    print(f"json={jp} markdown={mp}")
 if __name__ == "__main__":
     main()

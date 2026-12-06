@@ -1,14 +1,9 @@
-from pathlib import Path
-
 from alembic import command
 from alembic.config import Config
-
+from scripts._common import ROOT
 
 def main() -> None:
-
-    root = Path(__file__).resolve().parents[1]
-    command.upgrade(Config(root / "alembic.ini"), "head")
-
+    command.upgrade(Config(ROOT / "alembic.ini"), "head")
 
 if __name__ == "__main__":
     main()

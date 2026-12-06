@@ -2,32 +2,16 @@ from functools import lru_cache
 from typing import Annotated, Literal
 
 from pydantic import (
-    AliasChoices,
-    AnyHttpUrl,
-    Field,
-    PositiveInt,
-    SecretStr,
-    StringConstraints,
-    field_validator,
-    model_validator,
+    AliasChoices, AnyHttpUrl, Field, PositiveInt, SecretStr, StringConstraints, field_validator, model_validator,
 )
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-
-    chat_base_url: AnyHttpUrl = Field(
-        validation_alias=AliasChoices("CHAT_BASE_URL", "OPENAI_BASE_URL")
-    )
-    openai_model: Annotated[
-        str, StringConstraints(strip_whitespace=True, min_length=1)
-    ]
+    chat_base_url: AnyHttpUrl = Field(validation_alias=AliasChoices("CHAT_BASE_URL", "OPENAI_BASE_URL"))
+    openai_model: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
     fast_openai_model: str | None = None
-    openai_api_key: SecretStr = Field(
-        validation_alias=AliasChoices(
-            "OPENAI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY"
-        )
-    )
+    openai_api_key: SecretStr = Field(validation_alias=AliasChoices("OPENAI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY"))
     database_url: SecretStr
     shop_name: str = "本店"
     model_timeout_seconds: PositiveInt = 60
@@ -123,23 +107,12 @@ class Settings(BaseSettings):
     @field_validator("fast_openai_model", mode="before")
     @classmethod
     def _normalize_fast_model(cls, value: object) -> str | None:
-        if value is None:
-            return None
-        if isinstance(value, str):
-            stripped = value.strip()
-            return stripped or None
-        return str(value).strip() or None
+        return None if value is None else (str(value).strip() or None)
 
     @model_validator(mode="after")
-    def _jev_needs_key(self) -> "Settings":
-        if self.evidence_judge != "llm" and not (
-            self.typesafe_api_key and self.typesafe_api_key.get_secret_value().strip()
-        ):
+    def _validate_runtime_keys(self) -> "Settings":
+        if self.evidence_judge != "llm" and not (self.typesafe_api_key and self.typesafe_api_key.get_secret_value().strip()):
             raise ValueError("EVIDENCE_JUDGE=jev/shadow 需要设置 TYPESAFE_API_KEY")
-        return self
-
-    @model_validator(mode="after")
-    def _retrieval_api_needs_key(self) -> "Settings":
         if self.retrieval_backend == "api":
             if not self.retrieval_api_key.get_secret_value().strip():
                 raise ValueError("RETRIEVAL_BACKEND=api 需要设置 RETRIEVAL_API_KEY")
@@ -148,15 +121,10 @@ class Settings(BaseSettings):
         return self
 
     model_config = SettingsConfigDict(
-        env_file=".env",
-        env_file_encoding="utf-8",
-        extra="ignore",
-        case_sensitive=False,
-        populate_by_name=True,
+        env_file=".env", env_file_encoding="utf-8", extra="ignore", case_sensitive=False, populate_by_name=True,
     )
 
 
 @lru_cache
 def get_settings() -> Settings:
-
     return Settings()

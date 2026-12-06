@@ -1,75 +1,50 @@
-import argparse
 import asyncio
 from collections import Counter
-import json
 from pathlib import Path
 from typing import Any
-
 from app.config import get_settings
 from app.llm import create_chat_model
 from app.workflow.understanding import IntentDecision, ResolvedQuestion, RoutePlan, classify_intent, plan_route
+from scripts._common import ROOT, cli, read_jsonl
 
-ROOT = Path(__file__).resolve().parents[1]
 CASES_PATH = ROOT / "evals" / "intent_cases.jsonl"
 
-
 def load_cases(path: Path = CASES_PATH) -> list[dict[str, Any]]:
-    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
-
-
-def mismatches(case: dict[str, Any], decision: IntentDecision, plan: RoutePlan) -> list[str]:
-    wrong = []
-    if decision.intent not in case["intents"]:
-        wrong.append(f"intent={decision.intent}")
-    if case["task_kind"] is not None and decision.task_kind != case["task_kind"]:
-        wrong.append(f"task_kind={decision.task_kind}")
-    if decision.requested_lookups != case["requested_lookups"]:
-        wrong.append(f"requested_lookups={decision.requested_lookups}")
-    if plan.route != case["route"]:
-        wrong.append(f"route={plan.route}")
-    if (plan.decision == "select_order") != case["select_order"]:
-        wrong.append(f"select_order={plan.decision == 'select_order'}")
-    return wrong
-
+    return read_jsonl(path)
+def mismatches(case: dict[str, Any], d: IntentDecision, plan: RoutePlan) -> list[str]:
+    checks = ((d.intent not in case["intents"], f"intent={d.intent}"), (case["task_kind"] is not None and d.task_kind != case["task_kind"], f"task_kind={d.task_kind}"),
+              (d.requested_lookups != case["requested_lookups"], f"requested_lookups={d.requested_lookups}"),
+              (plan.route != case["route"], f"route={plan.route}"), ((plan.decision == "select_order") != case["select_order"], f"select_order={plan.decision == 'select_order'}"))
+    return [label for failed, label in checks if failed]
 
 async def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--runs", type=int, default=3, help="classifier calls per case")
-    args = parser.parse_args()
+    _, args = cli(("--runs", {"type": int, "default": 3, "help": "classifier calls per case"}))
     try:
         settings = get_settings()
     except Exception:
         print("SKIPPED: configure a usable upstream in .env")
         return 2
-    model = create_chat_model(settings)
-    method = settings.structured_output_method
-    cases = load_cases()
-    gate = asyncio.Semaphore(4)
-
+    model, method, cases, gate = create_chat_model(settings), settings.structured_output_method, load_cases(), asyncio.Semaphore(4)
     async def run(case: dict[str, Any]) -> list[str]:
         async with gate:
             try:
-                decision = await classify_intent(model, method, case["question"], [])
-            except Exception as error:
-                return [f"error={type(error).__name__}"]
-        return mismatches(case, decision, plan_route(decision, ResolvedQuestion(question=case["question"])))
-
-    results = await asyncio.gather(*(run(case) for case in cases for _ in range(args.runs)))
+                d = await classify_intent(model, method, case["question"], [])
+            except Exception as err:
+                return [f"error={type(err).__name__}"]
+        return mismatches(case, d, plan_route(d, ResolvedQuestion(question=case["question"])))
+    results = await asyncio.gather(*(run(c) for c in cases for _ in range(args.runs)))
     print(f"model={settings.openai_model} method={method} runs={args.runs}")
     passed, total = Counter(), Counter()
-    for index, case in enumerate(cases):
-        runs = results[index * args.runs:(index + 1) * args.runs]
-        passed[case["group"]] += sum(not wrong for wrong in runs)
-        total[case["group"]] += len(runs)
-        marks = "".join("✓" if not wrong else "✗" for wrong in runs)
-        problems = sorted({item for wrong in runs for item in wrong})
-        print(f"{marks} {case['id']}: {case['question']}" + (f"  -> {', '.join(problems)}" if problems else ""))
-    for group in total:
-        print(f"{group}: {passed[group]}/{total[group]}")
-    all_passed = sum(passed.values()) == sum(total.values())
-    print(f"total: {sum(passed.values())}/{sum(total.values())}")
-    return 0 if all_passed else 1
-
-
+    for i, c in enumerate(cases):
+        runs = results[i * args.runs:(i + 1) * args.runs]
+        passed[c["group"]] += sum(not w for w in runs)
+        total[c["group"]] += len(runs)
+        probs = sorted({x for w in runs for x in w})
+        print(f"{''.join('✓' if not w else '✗' for w in runs)} {c['id']}: {c['question']}" + (f"  -> {', '.join(probs)}" if probs else ""))
+    for g in total:
+        print(f"{g}: {passed[g]}/{total[g]}")
+    p_sum, t_sum = sum(passed.values()), sum(total.values())
+    print(f"total: {p_sum}/{t_sum}")
+    return 0 if p_sum == t_sum else 1
 if __name__ == "__main__":
     raise SystemExit(asyncio.run(main()))

@@ -1,13 +1,12 @@
 from app.repositories.orders import OrderNotFound
 
-
 class TestToolCatalog:
     __test__ = False
+
     async def snapshot(self, runtime):
         from app.tools.business import build_business_tools
         from app.tools.registry import ToolRegistry
         return ToolRegistry([t for t in build_business_tools(runtime) if t.name != "query_faq"], runtime=runtime)
-
 
 class FakeOrderData:
     async def list_orders(self, user_id):
@@ -18,13 +17,10 @@ class FakeOrderData:
             raise OrderNotFound()
         unpaid = order_id == "1003"
         return {
-            "order_id": order_id, "label": f"演示订单 {order_id}", "product": "猫爬架",
-            "item": "猫爬架", "amount": "299.00", "is_demo": True,
-            "status": "pending_payment" if unpaid else "delivered",
-            "status_label": "待付款" if unpaid else "已签收",
-            "tracking_no": None if unpaid else f"DEMO{order_id}",
-            "created_at": "2026-09-25T12:00:00Z",
-            "delivered_at": None if unpaid else "2026-09-28T12:00:00Z",
+            "order_id": order_id, "label": f"演示订单 {order_id}", "product": "猫爬架", "item": "猫爬架",
+            "amount": "299.00", "is_demo": True, "status": "pending_payment" if unpaid else "delivered",
+            "status_label": "待付款" if unpaid else "已签收", "tracking_no": None if unpaid else f"DEMO{order_id}",
+            "created_at": "2026-09-25T12:00:00Z", "delivered_at": None if unpaid else "2026-09-28T12:00:00Z",
         }
 
     async def get_logistics(self, user_id, *, order_id=None, tracking_no=None):
@@ -32,12 +28,12 @@ class FakeOrderData:
         order = await self.get_order(user_id, oid)
         if tracking_no and tracking_no != order["tracking_no"]:
             raise OrderNotFound()
+        unpaid = order["status"] == "pending_payment"
         return {
-            "order_id": oid, "tracking_no": order["tracking_no"],
-            "status": "not_shipped" if order["status"] == "pending_payment" else "delivered",
-            "location": None if order["status"] == "pending_payment" else "收货地址",
-            "trace": [] if order["status"] == "pending_payment" else [
+            "order_id": oid, "tracking_no": order["tracking_no"], "status": "not_shipped" if unpaid else "delivered",
+            "location": None if unpaid else "收货地址", "is_demo": True,
+            "trace": [] if unpaid else [
                 {"occurred_at": "2026-09-27T17:51:00Z", "location": "转运中心", "description": "运输中"},
-                {"occurred_at": order["delivered_at"], "location": "收货地址", "description": "已签收"}],
-            "is_demo": True,
+                {"occurred_at": order["delivered_at"], "location": "收货地址", "description": "已签收"},
+            ],
         }

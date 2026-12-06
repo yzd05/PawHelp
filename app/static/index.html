@@ -1,135 +1,71 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f5f5f4">
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#f5f5f4">
   <title>PawHelp 智能客服</title>
-  <link rel="stylesheet" href="/static/theme.css">
-  <link rel="stylesheet" href="/static/chat.css">
-  <link rel="stylesheet" href="/static/navigation.css">
+  <link rel="stylesheet" href="/static/theme.css"><link rel="stylesheet" href="/static/chat.css"><link rel="stylesheet" href="/static/navigation.css">
   <script src="/static/navigation.js" defer></script>
 </head>
 <body>
   <main class="page" id="chatPageMain">
     <div class="portfolio-bar" role="region" aria-label="作品演示视角切换">
       <span class="portfolio-pill">作品演示导览 · 买家前台与运营评测后台可随时切换</span>
-      <nav class="page-nav" aria-label="全局页面导航" data-app-navigation>
-        <a href="/" aria-current="page">买家客服前台</a>
-        <a href="/rag-eval">检索评测与运营后台 ↗</a>
-      </nav>
+      <nav class="page-nav" aria-label="全局页面导航" data-app-navigation><a href="/" aria-current="page">买家客服前台</a><a href="/rag-eval">检索评测与运营后台 ↗</a></nav>
     </div>
-
     <section class="app-shell" aria-label="PawHelp 智能客服">
       <aside class="sidebar" aria-label="会话导航与近期订单">
         <div class="brand">
-          <span class="brand-mark" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M5 9V5l4 3a8 8 0 0 1 6 0l4-3v4a7 7 0 1 1-14 0Z"/>
-              <path d="M9 14h.01M15 14h.01M10 17c1.2.7 2.8.7 4 0"/>
-            </svg>
-          </span>
-          <div class="brand-copy">
-            <span class="brand-name">PawHelp</span>
-            <span class="brand-tag">宠物智能生活馆</span>
-          </div>
+          <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 9V5l4 3a8 8 0 0 1 6 0l4-3v4a7 7 0 1 1-14 0Z"/><path d="M9 14h.01M15 14h.01M10 17c1.2.7 2.8.7 4 0"/></svg></span>
+          <div class="brand-copy"><span class="brand-name">PawHelp</span><span class="brand-tag">宠物智能生活馆</span></div>
         </div>
-
         <p class="sidebar-label">历史咨询</p>
         <div id="conversationList" class="conversation-list" aria-label="会话列表"></div>
-
-        <div class="conversation-card" hidden>
-          <div class="conversation-copy">
-            <strong>在线客服</strong>
-            <span id="conversationPreview">随时为您解答订单与售后问题</span>
-          </div>
-        </div>
-
+        <div class="conversation-card" hidden><div class="conversation-copy"><strong>在线客服</strong><span id="conversationPreview">随时为您解答订单与售后问题</span></div></div>
         <section class="sidebar-orders" id="sidebarOrdersSection" aria-label="我的近期订单" hidden>
-          <div class="sidebar-orders-head">
-            <strong>我的近期订单</strong>
-            <span>点选可快捷咨询</span>
-          </div>
+          <div class="sidebar-orders-head"><strong>我的近期订单</strong><span>点选可快捷咨询</span></div>
           <div id="sidebarOrderList" class="sidebar-order-list"></div>
         </section>
-
-        <div class="sidebar-note">
-          <strong>门店服务承诺</strong>
-          <p>支持 7 天无理由退换、智能设备整机质保寄修与电子发票开具。请勿发送支付密码等隐私信息。</p>
-        </div>
+        <div class="sidebar-note"><strong>门店服务承诺</strong><p>支持 7 天无理由退换、智能设备整机质保寄修与电子发票开具。请勿发送支付密码等隐私信息。</p></div>
       </aside>
-
       <section class="chat-panel">
         <header class="topbar">
-          <span class="agent-avatar" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M5 9V5l4 3a8 8 0 0 1 6 0l4-3v4a7 7 0 1 1-14 0Z"/>
-              <path d="M9 14h.01M15 14h.01M10 17c1.2.7 2.8.7 4 0"/>
-            </svg>
-          </span>
-          <div class="agent-meta">
-            <strong>PawHelp 客服小喵</strong>
-            <span><i class="status-dot" aria-hidden="true"></i><span id="agentStatus">宠物智能生活馆 · 7×24 小时在线服务</span></span>
-          </div>
-          <div class="topbar-actions">
-            <button class="new-chat" id="newChatButton" type="button">＋ 新建会话</button>
-          </div>
+          <span class="agent-avatar" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 9V5l4 3a8 8 0 0 1 6 0l4-3v4a7 7 0 1 1-14 0Z"/><path d="M9 14h.01M15 14h.01M10 17c1.2.7 2.8.7 4 0"/></svg></span>
+          <div class="agent-meta"><strong>PawHelp 客服小喵</strong><span><i class="status-dot" aria-hidden="true"></i><span id="agentStatus">宠物智能生活馆 · 7×24 小时在线服务</span></span></div>
+          <div class="topbar-actions"><button class="new-chat" id="newChatButton" type="button">＋ 新建会话</button></div>
         </header>
-
         <div class="messages" id="messages" aria-live="polite" aria-label="聊天消息"></div>
-
         <footer class="composer-wrap">
-          <p id="contextCompressionStatus" role="status" aria-live="polite" hidden>
-            正在整理历史对话… <span>不影响继续提问</span>
-          </p>
+          <p id="contextCompressionStatus" role="status" aria-live="polite" hidden>正在整理历史对话… <span>不影响继续提问</span></p>
           <form class="composer" id="chatForm">
             <label class="visually-hidden" for="messageInput">输入咨询内容</label>
             <textarea id="messageInput" rows="1" maxlength="2400" placeholder="有问题随时告诉小喵，例如：查订单物流、猫砂盆故障、7天退换…" aria-describedby="composerHint"></textarea>
-            <button class="send-button" id="sendButton" type="submit" aria-label="发送消息" disabled>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>
-              </svg>
-            </button>
+            <button class="send-button" id="sendButton" type="submit" aria-label="发送消息" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg></button>
           </form>
           <p class="composer-hint" id="composerHint">按 Enter 发送，按住 Shift + Enter 换行 · 请勿发送密码等敏感信息</p>
         </footer>
       </section>
     </section>
   </main>
-
   <div class="source-modal" id="sourceModal" hidden role="dialog" aria-modal="true" aria-labelledby="sourceTitle">
     <article class="source-card">
-      <div class="source-card-head">
-        <h2 id="sourceTitle">服务参考依据</h2>
-        <button class="source-close" id="sourceClose" type="button">关闭</button>
-      </div>
+      <div class="source-card-head"><h2 id="sourceTitle">服务参考依据</h2><button class="source-close" id="sourceClose" type="button">关闭</button></div>
       <div class="source-meta" id="sourceMeta"></div>
       <p class="source-question" id="sourceQuestion"></p>
       <p class="source-answer" id="sourceAnswer"></p>
     </article>
   </div>
-
   <div class="ticket-modal" id="ticketModal" hidden role="dialog" aria-modal="true" aria-labelledby="ticketTitle">
     <form class="ticket-card" id="ticketForm">
       <h2 id="ticketTitle">登记服务工单</h2>
       <p id="ticketIntro">请填写具体问题与诉求，提交后专属客服将尽快为您跟进处理。</p>
       <label class="ticket-field" for="ticketType">反馈类别 *</label>
-      <select id="ticketType" name="ticket_type" aria-describedby="ticketIntro" required>
-        <option value="" selected disabled>请选择反馈类别</option>
-        <option value="售后">售后</option>
-        <option value="投诉">投诉</option>
-        <option value="咨询">咨询</option>
-      </select>
+      <select id="ticketType" name="ticket_type" aria-describedby="ticketIntro" required><option value="" selected disabled>请选择反馈类别</option><option value="售后">售后</option><option value="投诉">投诉</option><option value="咨询">咨询</option></select>
       <label class="ticket-field" for="ticketDescription">反馈描述 *</label>
       <textarea id="ticketDescription" name="description" maxlength="2000" required placeholder="请描述遇到的问题、相关订单号及期望处理方式；请勿填写密码。"></textarea>
       <p class="ticket-error" id="ticketError" role="alert" hidden></p>
-      <div class="ticket-actions">
-        <button id="ticketCancel" type="button">取消</button>
-        <button id="ticketSubmit" type="submit">提交工单</button>
-      </div>
+      <div class="ticket-actions"><button id="ticketCancel" type="button">取消</button><button id="ticketSubmit" type="submit">提交工单</button></div>
     </form>
   </div>
-
   <div class="refund-modal" id="refundModal" hidden role="dialog" aria-modal="true" aria-labelledby="refundTitle">
     <form class="ticket-card" id="refundForm">
       <h2 id="refundTitle">提交退款申请</h2>
@@ -137,29 +73,14 @@
       <label class="ticket-field" for="refundOrder">关联订单</label>
       <input id="refundOrder" name="order_id" readonly required>
       <label class="ticket-field" for="refundReason">退款原因 *</label>
-      <select id="refundReason" name="reason" aria-describedby="refundIntro" required>
-        <option value="" selected disabled>请选择退款原因</option>
-        <option value="七天无理由">七天无理由</option>
-        <option value="商品破损">商品破损</option>
-        <option value="质量问题">质量问题</option>
-        <option value="发错或漏发">发错或漏发</option>
-        <option value="其他">其他</option>
-      </select>
+      <select id="refundReason" name="reason" aria-describedby="refundIntro" required><option value="" selected disabled>请选择退款原因</option><option value="七天无理由">七天无理由</option><option value="商品破损">商品破损</option><option value="质量问题">质量问题</option><option value="发错或漏发">发错或漏发</option><option value="其他">其他</option></select>
       <label class="ticket-field" for="refundDescription">补充说明（选填）</label>
       <textarea id="refundDescription" name="description" maxlength="1000" placeholder="可补充商品情况或退换诉求，方便售后专员快速为您核实。"></textarea>
       <p class="ticket-error" id="refundError" role="alert" hidden></p>
-      <div class="ticket-actions">
-        <button id="refundCancel" type="button">取消</button>
-        <button id="refundSubmit" type="submit">提交退款申请</button>
-      </div>
+      <div class="ticket-actions"><button id="refundCancel" type="button">取消</button><button id="refundSubmit" type="submit">提交退款申请</button></div>
     </form>
   </div>
-
-  <script src="/static/vendor/marked-18.1.0.umd.js"></script>
-  <script src="/static/vendor/purify-3.4.16.min.js"></script>
-  <script src="/static/chat-markdown.js"></script>
-  <script src="/static/context-status.js"></script>
-  <script src="/static/storage-migration.js"></script>
-  <script src="/static/chat-app.js"></script>
+  <script src="/static/vendor/marked-18.1.0.umd.js"></script><script src="/static/vendor/purify-3.4.16.min.js"></script>
+  <script src="/static/chat-markdown.js"></script><script src="/static/context-status.js"></script><script src="/static/storage-migration.js"></script><script src="/static/chat-app.js"></script>
 </body>
 </html>

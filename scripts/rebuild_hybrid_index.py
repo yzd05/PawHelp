@@ -1,35 +1,12 @@
 import asyncio
-
-from app.config import get_settings
-from app.database.session import create_async_engine_from_settings, create_session_factory
-from app.knowledge.model_backends import build_embedder
-from app.knowledge.vector_store import MilvusKnowledgeStore
 from app.knowledge.vectorization import rebuild_collection
-from app.repositories.knowledge import KnowledgeRepository
-
+from scripts._common import run_vector_op
 
 async def run() -> int:
-    settings = get_settings()
-    engine = create_async_engine_from_settings(settings)
-    factory = create_session_factory(engine)
-    embedder = build_embedder(settings)
-    vector_store = MilvusKnowledgeStore.from_settings(settings)
-    try:
-        async with factory() as session:
-            return await rebuild_collection(
-                KnowledgeRepository(session),
-                embedder,
-                vector_store,
-                batch_size=settings.vectorize_batch_size,
-            )
-    finally:
-        await engine.dispose()
-
+    return await run_vector_op(rebuild_collection)
 
 def main() -> None:
-    count = asyncio.run(run())
-    print(f"reindexed={count} collection=knowledge_hybrid")
-
+    print(f"reindexed={asyncio.run(run())} collection=knowledge_hybrid")
 
 if __name__ == "__main__":
     main()

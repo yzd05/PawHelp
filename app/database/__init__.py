@@ -1,24 +1,10 @@
 from app.database.base import Base
 from app.database.models import (
-    Conversation,
-    FaithCase,
-    KnowledgeChunk,
-    LowConfidenceQuestion,
-    Message,
-    QAExtractionStaging,
-    Ticket,
+    Conversation, FaithCase, KnowledgeChunk, LowConfidenceQuestion, Message, QAExtractionStaging, Ticket,
 )
 from app.database.session import create_async_engine_from_settings, create_session_factory
 
 __all__ = [
-    "Base",
-    "Conversation",
-    "FaithCase",
-    "KnowledgeChunk",
-    "LowConfidenceQuestion",
-    "Message",
-    "QAExtractionStaging",
-    "Ticket",
-    "create_async_engine_from_settings",
-    "create_session_factory",
+    "Base", "Conversation", "FaithCase", "KnowledgeChunk", "LowConfidenceQuestion",
+    "Message", "QAExtractionStaging", "Ticket", "create_async_engine_from_settings", "create_session_factory",
 ]

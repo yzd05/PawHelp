@@ -9,37 +9,25 @@ from urllib.parse import urlsplit
 from app.prompts import QUERY_UNDERSTANDING_SYSTEM_TEMPLATE
 
 logger = logging.getLogger(__name__)
-
 _KNOWLEDGE_CODE = Path(__file__).resolve().parent
 SCORING_SOURCES = ("chunking.py", "embedding.py", "reranking.py", "search.py", "query_understanding.py", "pipeline.py")
 SCORING_SETTINGS = (
-    "embedding_model",
-    "embedding_max_length",
-    "reranker_model",
-    "reranker_query_max_length",
-    "reranker_passage_max_length",
-    "dense_recall_limit",
-    "bm25_recall_limit",
-    "rerank_limit",
-    "rerank_top_k",
-    "knowledge_rerank_threshold",
+    "embedding_model", "embedding_max_length", "reranker_model", "reranker_query_max_length",
+    "reranker_passage_max_length", "dense_recall_limit", "bm25_recall_limit",
+    "rerank_limit", "rerank_top_k", "knowledge_rerank_threshold",
 )
 
-
 def evidence_signals(evidence):
-    scores = sorted([float(x.get("score", 0)) for x in evidence if x.get("answer") and math.isfinite(float(x.get("score", 0)))], reverse=True)
-    top1 = max(0., min(1., scores[0])) if scores else 0.
-    top2 = max(0., min(1., scores[1])) if len(scores) > 1 else 0.
-    valid = sum(s >= top1 * .5 and s > 0 for s in scores)
-    weighted_count = sum(max(0., min(1., s)) for s in scores)
-    margin = max(0., top1 - top2)
-    return {"top1": top1, "effective_count": valid, "weighted_count": weighted_count, "margin": margin,
-            "score": .6 * top1 + .25 * min(weighted_count / 3., 1.) + .15 * margin}
-
+    scores = sorted((float(x.get("score", 0)) for x in evidence if x.get("answer") and math.isfinite(float(x.get("score", 0)))), reverse=True)
+    top1, top2 = (max(0.0, min(1.0, scores[0])) if scores else 0.0), (max(0.0, min(1.0, scores[1])) if len(scores) > 1 else 0.0)
+    weighted_count, margin = sum(max(0.0, min(1.0, s)) for s in scores), max(0.0, top1 - top2)
+    return {
+        "top1": top1, "effective_count": sum(s >= top1 * 0.5 and s > 0 for s in scores),
+        "weighted_count": weighted_count, "margin": margin, "score": 0.6 * top1 + 0.25 * min(weighted_count / 3.0, 1.0) + 0.15 * margin,
+    }
 
 def _text_bytes(path):
     return path.read_bytes().replace(b"\r\n", b"\n")
-
 
 def scoring_fingerprint(root, settings):
     digest = hashlib.sha256()
@@ -50,8 +38,7 @@ def scoring_fingerprint(root, settings):
         digest.update(name.encode())
         digest.update(_text_bytes(_KNOWLEDGE_CODE / name))
     digest.update(QUERY_UNDERSTANDING_SYSTEM_TEMPLATE.encode())
-    digest.update(json.dumps({key: getattr(settings, key, None) for key in SCORING_SETTINGS},
-                             sort_keys=True, default=str).encode())
+    digest.update(json.dumps({k: getattr(settings, k, None) for k in SCORING_SETTINGS}, sort_keys=True, default=str).encode())
     backend = getattr(settings, "retrieval_backend", "local")
     if backend != "local":
         host = urlsplit(str(getattr(settings, "retrieval_api_base_url", ""))).hostname or ""
@@ -60,13 +47,11 @@ def scoring_fingerprint(root, settings):
         digest.update(_text_bytes(_KNOWLEDGE_CODE / "model_backends.py"))
     return digest.hexdigest()
 
-
 def kept_entries_sha256(rows):
     digest = hashlib.sha256()
-    for row in sorted(rows, key=lambda row: row.id):
+    for row in sorted(rows, key=lambda r: r.id):
         digest.update(json.dumps([row.id, row.source_kind, row.questions, row.answer], ensure_ascii=False).encode())
     return digest.hexdigest()
-
 
 @dataclass(frozen=True)
 class ConfidenceDecision:
@@ -76,17 +61,13 @@ class ConfidenceDecision:
     threshold: float | None
     reason: str
 
-
 class EvidenceGate:
     def __init__(self, settings, root):
-        self.path = Path(settings.evidence_calibration_path)
-        self.fingerprint = scoring_fingerprint(root, settings)
+        self.path, self.fingerprint = Path(settings.evidence_calibration_path), scoring_fingerprint(root, settings)
         self._cache: tuple[tuple[float, int] | None, float | Exception] = (None, OSError("unloaded"))
-
     def _load_threshold(self) -> float:
         stat = self.path.stat()
-        stamp = (stat.st_mtime, stat.st_size)
-        if self._cache[0] != stamp:
+        if self._cache[0] != (stamp := (stat.st_mtime, stat.st_size)):
             try:
                 data = json.loads(self.path.read_text(encoding="utf-8"))
                 if data["formula_version"] != 2 or data.get("purpose") != "relevance_prefilter":
@@ -100,11 +81,9 @@ class EvidenceGate:
             except (OSError, ValueError, KeyError, TypeError) as error:
                 logger.warning("evidence calibration inactive (%s): %s", self.path, error)
                 self._cache = (stamp, error)
-        cached = self._cache[1]
-        if isinstance(cached, Exception):
+        if isinstance(cached := self._cache[1], Exception):
             raise cached
         return cached
-
     def check(self, evidence, *, legacy_confident):
         signals = evidence_signals(evidence)
         try:
@@ -112,43 +91,43 @@ class EvidenceGate:
             accepted = bool(evidence) and signals["score"] >= threshold
             return ConfidenceDecision(accepted, True, signals, threshold, "已校准证据评分" if accepted else "证据评分未达到校准阈值")
         except (OSError, ValueError, KeyError, TypeError) as error:
-            return ConfidenceDecision(bool(evidence) and legacy_confident, False, signals, None,
-                                      "未校准：保留原闸行为；" + str(error))
+            return ConfidenceDecision(bool(evidence) and legacy_confident, False, signals, None, f"未校准：保留原闸行为；{error}")
 
+def _check_labelled(items, minimum: int, message: str) -> None:
+    if len(items) < minimum or any(type(r.get("sufficient")) is not bool for r in items):
+        raise ValueError(message)
 
 def calibrate(rows, *, reranker_model, scoring_hash, dataset_hash, validation_rows=None):
     ordered = sorted(rows, key=lambda r: hashlib.sha256(r["case_id"].encode()).hexdigest())
-    if len(ordered) < 30 or any(type(r.get("sufficient")) is not bool for r in ordered):
-        raise ValueError("校准至少需要 30 条独立标注的充分/不足样例")
+    _check_labelled(ordered, 30, "校准至少需要 30 条独立标注的充分/不足样例")
     if validation_rows is None:
         validation, training = ordered[::4], [r for i, r in enumerate(ordered) if i % 4]
     else:
         validation, training = list(validation_rows), ordered
-        if len(validation) < 10 or any(type(r.get("sufficient")) is not bool for r in validation):
-            raise ValueError("独立验证至少10条充分/不足样例")
-        if {r["case_id"] for r in training}.intersection(r["case_id"] for r in validation):
+        _check_labelled(validation, 10, "独立验证至少10条充分/不足样例")
+        if {r["case_id"] for r in training} & {r["case_id"] for r in validation}:
             raise ValueError("训练与独立验证样例不可重叠")
     if any(not any(r["sufficient"] == label for r in part) for part in (training, validation) for label in (False, True)):
         raise ValueError("训练与留出集都必须含充分、不足样例")
     def stats(part, threshold):
         accept = [r for r in part if r["evidence"] and evidence_signals(r["evidence"])["score"] >= threshold]
         unsafe = sum(not r["sufficient"] for r in accept)
-        positives = sum(r["sufficient"] for r in part)
-        return {"size": len(part), "accepted": len(accept), "unsafe_accepted": unsafe,
-                "unsafe_rate": unsafe / max(len(accept), 1), "useful_recall": sum(r["sufficient"] for r in accept) / max(positives, 1)}
-    candidates = [(stats(training, t / 1000), t / 1000) for t in range(1001)]
-    eligible = [(s, t) for s, t in candidates if s["accepted"] and s["unsafe_rate"] <= .05]
-    if not eligible:
+        return {
+            "size": len(part), "accepted": len(accept), "unsafe_accepted": unsafe, "unsafe_rate": unsafe / max(len(accept), 1),
+            "useful_recall": sum(r["sufficient"] for r in accept) / max(sum(r["sufficient"] for r in part), 1),
+        }
+    if not (eligible := [(s, t / 1000) for t in range(1001) if (s := stats(training, t / 1000))["accepted"] and s["unsafe_rate"] <= 0.05]):
         raise ValueError("无可用阈值达到训练集安全条件；必须改进检索或标注")
     best = max((s["useful_recall"], -s["unsafe_rate"]) for s, _ in eligible)
     tied = [t for s, t in eligible if (s["useful_recall"], -s["unsafe_rate"]) == best]
     threshold = round((min(tied) + max(tied)) / 2, 3)
     held = stats(validation, threshold)
-    held["passed"] = held["accepted"] > 0 and held["unsafe_rate"] <= .05 and held["useful_recall"] >= .5
+    held["passed"] = held["accepted"] > 0 and held["unsafe_rate"] <= 0.05 and held["useful_recall"] >= 0.5
     if not held["passed"]:
         raise ValueError(f"留出集验证失败，不发布阈值：{held}")
-    return {"formula_version": 2, "purpose": "relevance_prefilter", "threshold": threshold,
-            "training": stats(training, threshold), "training_optimal_range": [min(tied), max(tied)],
-            "validation": held, "validation_method": "independent" if validation_rows is not None else "hash_split",
-            "reranker_model": reranker_model, "scoring_fingerprint": scoring_hash,
-            "dataset_sha256": dataset_hash, "sample_count": len(rows)}
+    return {
+        "formula_version": 2, "purpose": "relevance_prefilter", "threshold": threshold, "training": stats(training, threshold),
+        "training_optimal_range": [min(tied), max(tied)], "validation": held,
+        "validation_method": "independent" if validation_rows is not None else "hash_split",
+        "reranker_model": reranker_model, "scoring_fingerprint": scoring_hash, "dataset_sha256": dataset_hash, "sample_count": len(rows),
+    }

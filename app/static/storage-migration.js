@@ -3,30 +3,37 @@
   const markerKey = "pawhelp.storageMigration.version";
   const backupKey = "pawhelp.storageMigration.backup";
   const targets = new Set(["pawhelp.userId", "pawhelp.conversationId", "pawhelp.messageFeedback.server"]);
+  const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  const KINDS = ["uuid", "positive_integer", "json_object"];
+
   function valid(value, kind) {
     if (value === null) return true;
-    if (kind === "uuid") return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+    if (kind === "uuid") return UUID_RE.test(value);
     if (kind === "positive_integer") return /^\d+$/.test(value) && Number.isSafeInteger(Number(value)) && Number(value) > 0;
     if (kind === "json_object") {
       try { const item = JSON.parse(value); return item !== null && typeof item === "object" && !Array.isArray(item); } catch { return false; }
     }
     return false;
   }
+
   function migrate(storage, policy) {
     if (!policy || !Array.isArray(policy.rules) || policy.rules.length > 3) throw new Error("本地存储迁移配置无效。");
     if (!policy.rules.length) return;
     if (typeof policy.id !== "string" || !/^[a-z0-9-]{1,80}$/.test(policy.id)) throw new Error("本地存储迁移版本无效。");
     if (storage.getItem(markerKey) === policy.id) return;
     const used = new Set();
-    const changes = policy.rules.map(rule => {
-      if (!rule || !targets.has(rule.target) || typeof rule.source !== "string" || !rule.source || rule.source.length > 100 || rule.source === rule.target || targets.has(rule.source) || used.has(rule.target) || !["uuid", "positive_integer", "json_object"].includes(rule.kind)) throw new Error("本地存储迁移规则无效。");
-      used.add(rule.target);
-      const sourceValue = storage.getItem(rule.source), targetValue = storage.getItem(rule.target);
-      if (!valid(sourceValue, rule.kind) || !valid(targetValue, rule.kind)) throw new Error("本地会话数据格式异常，请勿清除浏览器数据，请联系维护人员。");
+    const changes = policy.rules.map((r) => {
+      const ok = r && targets.has(r.target) && typeof r.source === "string" && r.source && r.source.length <= 100
+        && r.source !== r.target && !targets.has(r.source) && !used.has(r.target) && KINDS.includes(r.kind);
+      if (!ok) throw new Error("本地存储迁移规则无效。");
+      used.add(r.target);
+      const sourceValue = storage.getItem(r.source);
+      const targetValue = storage.getItem(r.target);
+      if (!valid(sourceValue, r.kind) || !valid(targetValue, r.kind)) throw new Error("本地会话数据格式异常，请勿清除浏览器数据，请联系维护人员。");
       if (sourceValue !== null && targetValue !== null && sourceValue !== targetValue) throw new Error("检测到两份不同的本地会话身份，已停止自动合并。请勿清除浏览器数据。");
-      return {source: rule.source, target: rule.target, sourceValue, targetValue};
+      return { source: r.source, target: r.target, sourceValue, targetValue };
     });
-    storage.setItem(backupKey, JSON.stringify({id: policy.id, changes}));
+    storage.setItem(backupKey, JSON.stringify({ id: policy.id, changes }));
     try {
       for (const row of changes) {
         if (row.sourceValue !== null) storage.setItem(row.target, row.sourceValue);
@@ -39,15 +46,16 @@
         try {
           if (row.sourceValue !== null) storage.setItem(row.source, row.sourceValue);
           if (row.targetValue === null) storage.removeItem(row.target); else storage.setItem(row.target, row.targetValue);
-        } catch {  }
+        } catch {}
       }
       throw new Error("本地会话迁移未完成，请勿清除浏览器数据，请联系维护人员。");
     }
   }
+
   async function prepare() {
-    const response = await fetch("/v1/client-storage-migration", {cache: "no-store"});
-    if (!response.ok) throw new Error("无法读取本地会话迁移配置，请稍后刷新；请勿清除浏览器数据。");
-    migrate(localStorage, await response.json());
+    const res = await fetch("/v1/client-storage-migration", { cache: "no-store" });
+    if (!res.ok) throw new Error("无法读取本地会话迁移配置，请稍后刷新；请勿清除浏览器数据。");
+    migrate(localStorage, await res.json());
   }
-  window.PawHelpStorage = Object.freeze({migrate, prepare});
+  window.PawHelpStorage = Object.freeze({ migrate, prepare });
 })();
