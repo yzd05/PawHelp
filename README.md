@@ -31,10 +31,10 @@
 
 ## 核心亮点
 
-- **两道证据核验，答不出就老实拒答**：回答售后或商品规则前先过两关——第一关按**检索相关性阈值**筛掉跑题文档（本地 BGE 模型阈值 `0.174`、云端 API 阈值 `0.221`，并用配置指纹绑定，改动文档或换模型会自动提醒重校）；第二关由**轻量概率裁判（Jev）+ 大模型兜底**判断“现有文档够不够回答当前问题”（`403` 道评测题里 `92%` 由轻量裁判直接给结论，`77` 道独立留出题 `0` 误放、`0` 误拒）。生成完成后还会复核行内角标 `[1]`，杜绝模型自编售后条款。
+- **两道证据核验，答不出就老实拒答**：回答售后或商品规则前依次经过**检索相关性阈值**（绑定文档与模型配置指纹，改动自动提醒重校）与**证据充分度核验**（支持轻量概率裁判 Jev 分流 + 大模型兜底）；证据不足直接拒答并引导转人工/建工单，生成后再复核行内角标 `[1]`，杜绝自编售后条款（详见 [ADR 0003](docs/adr/0003-calibrated-evidence-gate-and-jev-routing.md)）。
 - **查单不靠猜，建单先确认（两步人工确认）**：基于 LangGraph 状态图与 Checkpoint 持久化，在关键节点主动暂停把决定权交回买家——账号下有多笔订单且未指明单号时，先弹出订单卡片让买家点选；触发 `create_ticket` 等会修改数据库的操作前，先展示工单预览小票，买家未点确认前数据库零写入。
 - **500 题四路检索与拒答量化基准**：基于 `16` 篇商品与售后文档（切分为 `97` 个知识块）构造 `500` 道评测题（`410` 道库内可答题 + `90` 道超纲拒答题）。采用**向量 + 关键词混合召回 + BGE 重排**后，取得 **Recall@5 `0.997`**、**总体 MRR `0.900`**、**口语提问 MRR `0.956`**、**超纲拒答准确率 `100%`（`90 / 90`）**。
-- **多级缓存 + 并行提速，减少干等**：热门知识问答走 L1/L2 多级缓存，知识库一更新就按版本号自动失效，高频问答首字响应（TTFT）中位数从 `6.53s` 降至 **`63ms`（提速 `103x`）**；未命中缓存时把“检索/门控”与“答案生成”并行推进（门控不过立即中止输出，绝不把未审核的文字漏给用户），多单点选后的恢复首字中位数从 `17.13s` 降至 **`1.84s`（提速 `9.3x`）**，每条回复底部实时显示首字与总耗时。
+- **版本化多级缓存与并行流式响应**：内置 L1/L2 多级缓存，知识库更新时按版本号自动失效，热点问答首字约 **`60ms`**；未命中缓存时将检索/核验与答案生成并行推进（核验未通过立即中止输出，绝不泄露未审核内容），冷请求多单恢复首字 **`< 2s`**，每条回复底部实时显示首字与总耗时。
 - **答不出的问题自动回流，知识库越用越全**：前台拒答或被买家点踩的问题会自动进入审核队列，经聚类去重、人工修订与政策冲突检查后一键发布入库。**MySQL 8.4 保存唯一权威数据，Milvus 2.6 仅作为可随时重建的检索索引**，避免两边数据对不上；配套 `17` 类离线主题分类模型（独立测试集微平均 **F1 `0.953`**），帮助运营定位最常见的知识盲区。
 - **业务能力 MCP 拆分解耦 + 公开演示防刷保护**：物流查询（`logistics`）与售后工单（`aftersales`）作为独立 Streamable HTTP MCP 服务接入，支持工具权限热更新与按会话租户隔离；公开演示模式内置单 IP 限流、全站每日调用上限、后台只读锁（隐藏访客原问）和 `X-Admin-Token` 管理员鉴权。
 
@@ -225,7 +225,7 @@ PawHelp/
 
 **PawHelp** is a reliability-first e-commerce customer-support agent and knowledge operations workbench built with **FastAPI**, **LangGraph**, **MySQL 8.4**, **Milvus 2.6**, and **Streamable HTTP MCP** microservices:
 
-- **Grounded Answers & Honest Refusals**: Combines `BAAI/bge-m3` dense + BM25 hybrid retrieval with `bge-reranker-v2-m3` reranking, protected by two checks before answering—a calibrated relevance threshold (`0.174` local / `0.221` hosted API, locked by a `scoring_fingerprint`) and a lightweight probability judge (`Jev`) with LLM fallback (`92%` direct Jev resolution across 403 cases, `0` false accepts/rejects on 77 hold-out cases)—plus post-generation `[n]` citation checks.
+- **Grounded Answers & Honest Refusals**: Combines `BAAI/bge-m3` dense + BM25 hybrid retrieval with `bge-reranker-v2-m3` reranking, protected by two pre-answer checks—a fingerprint-locked relevance threshold and a sufficiency judge (with optional `Jev` fast routing and LLM fallback)—plus post-generation `[n]` citation verification (see [ADR 0003](docs/adr/0003-calibrated-evidence-gate-and-jev-routing.md)).
 - **Two-Step Human Confirmation**: Pauses the LangGraph workflow to render an interactive order picker whenever multiple orders match, and requires explicit buyer confirmation via a preview receipt card before executing state-changing MCP tools such as `create_ticket`.
 - **Quantified Retrieval & Closed-Loop Knowledge Ops**: Evaluated on a 500-case benchmark (`410` answerable + `90` out-of-scope refusal questions), reaching **`0.997` Recall@5**, **`0.900` overall MRR**, **`0.956` colloquial MRR**, and **`100%` (`90/90`) out-of-scope refusal accuracy**, paired with six operator consoles (`/kb`, `/review`, `/topics`, `/rag-eval`, `/observability`, `/acceptance`) that turn unanswered buyer questions into conflict-checked, vectorized knowledge.
 - **Live Demo**: Try the customer chat at <https://pawhelp-6iv3.onrender.com> and the read-only evaluation & operations console at <https://pawhelp-6iv3.onrender.com/rag-eval> (each browser gets an isolated visitor UUID and 4 demo orders; if the free instance restarts, initial cold start takes ~1–2 minutes).
